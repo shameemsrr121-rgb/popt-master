@@ -35,6 +35,9 @@
       font-size: 16px !important;
     }
   }
+  button, a, input, select, textarea {
+    touch-action: manipulation;
+  }
 }
 
 @media print {

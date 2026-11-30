@@ -96,6 +96,23 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [autoDivision, setAutoDivision] = useState('');
   const [autoSection, setAutoSection] = useState('');
   const [autoTaxType, setAutoTaxType] = useState<'Textile' | 'Readymade'>('Readymade');
+
+  const departmentOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          hierarchyList
+            .map((h) => h.department)
+            .concat(inventory.map((i) => i.department).filter(Boolean))
+        )
+      ),
+    [hierarchyList, inventory]
+  );
+
+  const itemDepartmentOptions = useMemo(
+    () => Array.from(new Set(hierarchyList.map((h) => h.department).filter(Boolean))),
+    [hierarchyList]
+  );
   
   // Multi-branch selection
   const [selectedBranches, setSelectedBranches] = useState<string[]>(['Central Warehouse']);
@@ -960,13 +977,15 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
       {/* CREATE PURCHASE ORDER MODAL */}
       {isCreateOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm overflow-y-auto overflow-x-hidden p-2 sm:p-4">
-          <div className="min-h-full flex items-center justify-center py-4 sm:py-8">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm overflow-y-auto overflow-x-hidden p-2 sm:p-4"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          <div className="min-h-full flex items-center justify-center py-3 sm:py-8 pb-[env(safe-area-inset-bottom)]">
             <div className="bg-white rounded-2xl sm:rounded-3xl max-w-4xl w-full max-w-full overflow-x-hidden p-3 sm:p-6 shadow-2xl border border-slate-100 my-auto">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
-                <h2 className="text-xl font-bold text-slate-900">Create New Purchase Order</h2>
-                <p className="text-xs text-slate-500">Draft PO and line items will instantly sync with Supabase and Mobile App</p>
+                <h2 className="text-lg sm:text-xl font-bold text-slate-900">Create New Purchase Order</h2>
               </div>
               <button
                 onClick={() => setIsCreateOpen(false)}
@@ -1094,13 +1113,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       Department * (Auto-Hierarchy)
                     </label>
                     <SearchableDepartmentInput
-                      options={Array.from(
-                        new Set(
-                          hierarchyList
-                            .map((h) => h.department)
-                            .concat(inventory.map((i) => i.department).filter(Boolean))
-                        )
-                      )}
+                      options={departmentOptions}
                       value={selectedDepartment}
                       onChange={(dept) => handleDepartmentChange(dept)}
                       placeholder="Type or select Department..."
@@ -1108,18 +1121,14 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     />
 
                     {/* Auto-populated Hierarchy badge */}
-                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                      {autoDivision || autoSection ? (
+                    {(autoDivision || autoSection) && (
+                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
                         <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
                           <Sparkles className="w-3 h-3 text-emerald-600" />
                           <span>Auto: {autoDivision || 'MENS'} &gt; {autoSection || 'FORMALS'} ({autoTaxType})</span>
                         </div>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">
-                          ⚡ Enter department &rarr; Division, Section &amp; Tax auto-fill!
-                        </span>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Expected Delivery Date */}
@@ -1190,17 +1199,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
               {/* Line Items Editor */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">4</span>
-                      PO Product Line Items ({lineItems.length})
-                    </h3>
-                    <p className="text-[11px] text-slate-500">
-                      Qty &amp; Amount are mandatory. Design &amp; Size are optional. Add as many products as needed.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                    <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">4</span>
+                    PO Product Line Items ({lineItems.length})
+                  </h3>
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={addLineItem}
@@ -1275,22 +1279,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             <div className="min-w-0 flex-1 space-y-1.5">
                               <input
                                 type="text"
-                                placeholder="Item Description *"
+                                placeholder="Item Name *"
                                 value={item.item_name}
                                 onChange={(e) => updateLineItem(idx, { item_name: e.target.value })}
-                                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-indigo-500"
+                                className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-sm font-semibold focus:ring-1 focus:ring-indigo-500"
                                 required
                               />
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[10px] font-bold text-slate-500">Dept:</span>
-                                <SearchableDepartmentInput
-                                  options={Array.from(new Set(hierarchyList.map(h => h.department).filter(Boolean)))}
-                                  value={item.department ?? ''}
-                                  onChange={(dept) => handleItemDepartmentChange(idx, dept)}
-                                  placeholder="Dept..."
-                                  compact
-                                />
-                              </div>
                             </div>
                           </div>
 
@@ -1305,105 +1299,118 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           )}
                         </div>
 
-                        {/* Branch Pills & Tax Badge */}
-                        <div className="flex items-center gap-1 flex-wrap">
-                          <span className="text-[10px] font-bold text-slate-500">Branch:</span>
-                          {locations.map(loc => {
-                            const itemBranchList = (item.location || selectedBranches.join(', ')).split(', ').map(s => s.trim());
-                            const isChecked = itemBranchList.includes(loc.name);
-                            return (
-                              <button
-                                type="button"
-                                key={loc.id}
-                                onClick={() => toggleItemBranch(idx, loc.name)}
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-all flex items-center gap-1 ${
-                                  isChecked
-                                    ? 'bg-indigo-600 text-white border-indigo-700'
-                                    : 'bg-slate-50 text-slate-500 border-slate-200'
-                                }`}
-                              >
-                                <span>{isChecked ? '✓' : '+'}</span>
-                                <span>{loc.name}</span>
-                              </button>
-                            );
-                          })}
-                          <span className={`ml-auto inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border ${
-                            isOverridden
-                              ? 'bg-amber-50 text-amber-700 border-amber-200'
-                              : taxBadgeInfo.isTextile
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                              : 'bg-blue-50 text-blue-700 border-blue-300'
-                          }`}>
-                            {isOverridden ? `Manual ${item.tax_percent}% GST` : taxBadgeInfo.badge}
-                          </span>
-                        </div>
-
-                        {/* Design & Size Range (Start Size & End Size) */}
-                        <div className="grid grid-cols-3 gap-2">
+                        {/* One-by-one stacked fields for Android & iPhone */}
+                        <div className="space-y-2.5">
                           <div>
-                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Design (Opt)</label>
-                            <input
-                              type="text"
-                              placeholder="Floral, Plain..."
-                              value={item.c3_design || ''}
-                              onChange={(e) => updateLineItem(idx, { c3_design: e.target.value })}
-                              className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Department</label>
+                            <SearchableDepartmentInput
+                              options={itemDepartmentOptions}
+                              value={item.department ?? ''}
+                              onChange={(dept) => handleItemDepartmentChange(idx, dept)}
+                              placeholder="Select or type department..."
                             />
                           </div>
+
+                          {/* Branch Pills & Tax Badge */}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[11px] font-semibold text-slate-600">Branch:</span>
+                            {locations.map(loc => {
+                              const itemBranchList = (item.location || selectedBranches.join(', ')).split(', ').map(s => s.trim());
+                              const isChecked = itemBranchList.includes(loc.name);
+                              return (
+                                <button
+                                  type="button"
+                                  key={loc.id}
+                                  onClick={() => toggleItemBranch(idx, loc.name)}
+                                  className={`px-2 py-1 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1 ${
+                                    isChecked
+                                      ? 'bg-indigo-600 text-white border-indigo-700'
+                                      : 'bg-slate-50 text-slate-500 border-slate-200'
+                                  }`}
+                                >
+                                  <span>{isChecked ? '✓' : '+'}</span>
+                                  <span>{loc.name}</span>
+                                </button>
+                              );
+                            })}
+                            <span className={`ml-auto inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              isOverridden
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : taxBadgeInfo.isTextile
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                : 'bg-blue-50 text-blue-700 border-blue-300'
+                            }`}>
+                              {isOverridden ? `Manual ${item.tax_percent}% GST` : taxBadgeInfo.badge}
+                            </span>
+                          </div>
+
                           <div>
-                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Start Size</label>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Design</label>
+                            <input
+                              type="text"
+                              placeholder="Floral, Plain, Checks"
+                              value={item.c3_design || ''}
+                              onChange={(e) => updateLineItem(idx, { c3_design: e.target.value })}
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Starting Size</label>
                             <input
                               type="text"
                               placeholder="e.g. S / 28"
                               value={startSize}
                               onChange={(e) => updateLineItem(idx, { c2_size: formatSizeRange(e.target.value, endSize) })}
-                              className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
                             />
                           </div>
+
                           <div>
-                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">End Size</label>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Ending Size</label>
                             <input
                               type="text"
                               placeholder="e.g. XL / 36"
                               value={endSize}
                               onChange={(e) => updateLineItem(idx, { c2_size: formatSizeRange(startSize, e.target.value) })}
-                              className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
                             />
                           </div>
-                        </div>
 
-                        {/* Qty, Rate (Opt), GST & Total */}
-                        <div className="grid grid-cols-3 gap-2 items-end">
                           <div>
-                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Qty *</label>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Qty *</label>
                             <input
                               type="number"
+                              inputMode="numeric"
                               min="1"
                               placeholder="1"
                               value={item.quantity_ordered === 0 ? '' : item.quantity_ordered}
                               onChange={(e) => updateLineItem(idx, { quantity_ordered: e.target.value === '' ? 0 : Number(e.target.value) })}
-                              className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold"
                               required
                             />
                           </div>
+
                           <div>
-                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Rate ₹ (Opt)</label>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Rate / Amount (₹)</label>
                             <input
                               type="number"
+                              inputMode="decimal"
                               min="0"
                               step="0.01"
                               placeholder="0"
                               value={item.unit_price === 0 ? '' : item.unit_price}
                               onChange={(e) => updateLineItem(idx, { unit_price: e.target.value === '' ? 0 : Number(e.target.value) })}
-                              className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold"
                             />
                           </div>
+
                           <div>
-                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">GST %</label>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">GST %</label>
                             <select
                               value={item.tax_percent}
                               onChange={(e) => updateLineItem(idx, { tax_percent: Number(e.target.value) }, true)}
-                              className="w-full px-1.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold"
                             >
                               <option value="0">0%</option>
                               <option value="5">5%</option>
@@ -1414,7 +1421,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px]">
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                           <span className="text-slate-500">Taxable: ₹{item.taxable_amount.toFixed(2)}</span>
                           <span className="font-bold text-slate-900">Total: ₹{item.total_price.toFixed(2)}</span>
                         </div>
@@ -1429,11 +1436,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
                       <tr>
                         <th className="p-3 w-20">Dress Photo</th>
-                        <th className="p-3 min-w-[200px]">Item Description &amp; Dept</th>
-                        <th className="p-3 w-28 min-w-[110px]">Design (Opt)</th>
-                        <th className="p-3 w-36 min-w-[140px]">Start &amp; End Size (Opt)</th>
+                        <th className="p-3 min-w-[200px]">Item Name &amp; Dept</th>
+                        <th className="p-3 w-28 min-w-[110px]">Design</th>
+                        <th className="p-3 w-36 min-w-[140px]">Start &amp; End Size</th>
                         <th className="p-3 w-20 min-w-[70px]">Qty *</th>
-                        <th className="p-3 w-32 min-w-[110px]">Amount / Price (₹) (Opt)</th>
+                        <th className="p-3 w-32 min-w-[110px]">Rate / Amount (₹)</th>
                         <th className="p-3 w-20 min-w-[70px]">GST %</th>
                         <th className="p-3 text-right min-w-[80px]">Taxable</th>
                         <th className="p-3 text-right min-w-[90px]">Total (₹)</th>
@@ -1538,7 +1545,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-[10px] font-bold text-slate-500">Dept:</span>
                                 <SearchableDepartmentInput
-                                  options={Array.from(new Set(hierarchyList.map(h => h.department).filter(Boolean)))}
+                                  options={itemDepartmentOptions}
                                   value={item.department ?? ''}
                                   onChange={(dept) => handleItemDepartmentChange(idx, dept)}
                                   placeholder="Select or type dept..."
@@ -1604,7 +1611,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             <td className="p-2">
                               <input
                                 type="text"
-                                placeholder="Floral, Plain, Checks (Opt)"
+                                placeholder="Floral, Plain, Checks"
                                 value={item.c3_design || ''}
                                 onChange={(e) => updateLineItem(idx, { c3_design: e.target.value })}
                                 className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
