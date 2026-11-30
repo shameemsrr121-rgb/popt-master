@@ -33,6 +33,22 @@ import { getStoreHierarchy } from '../lib/storeHierarchy';
 import { CameraCaptureDialog } from './CameraCaptureDialog';
 import { SearchableSupplierSelect, SearchableDepartmentInput } from './SearchableDropdowns';
 
+const parseSizeRange = (sizeStr?: string): [string, string] => {
+  if (!sizeStr) return ['', ''];
+  const idx = sizeStr.indexOf(' - ');
+  if (idx !== -1) {
+    return [sizeStr.slice(0, idx), sizeStr.slice(idx + 3)];
+  }
+  return [sizeStr, ''];
+};
+
+const formatSizeRange = (start: string, end: string): string => {
+  const s = start.trim();
+  const e = end.trim();
+  if (s && e) return `${s} - ${e}`;
+  return s || e;
+};
+
 interface PurchaseOrdersViewProps {
   orders: PurchaseOrder[];
   suppliers: Supplier[];
@@ -944,9 +960,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
       {/* CREATE PURCHASE ORDER MODAL */}
       {isCreateOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm overflow-y-auto p-2 sm:p-4">
-          <div className="min-h-full flex items-center justify-center py-6 sm:py-8">
-            <div className="bg-white rounded-3xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl border border-slate-100 my-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="min-h-full flex items-center justify-center py-4 sm:py-8">
+            <div className="bg-white rounded-2xl sm:rounded-3xl max-w-4xl w-full max-w-full overflow-x-hidden p-3 sm:p-6 shadow-2xl border border-slate-100 my-auto">
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h2 className="text-xl font-bold text-slate-900">Create New Purchase Order</h2>
@@ -1195,16 +1211,229 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                 </div>
 
-                <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                {/* Mobile Card Layout (prevents horizontal stretching on phones) */}
+                <div className="md:hidden space-y-3">
+                  {lineItems.map((item, idx) => {
+                    const taxBadgeInfo = getTaxFlowBadge({
+                      itemName: item.item_name,
+                      category: item.division || autoDivision,
+                      division: item.division || autoDivision,
+                      department: item.department || selectedDepartment,
+                      section: item.section || autoSection,
+                      unitCost: Number(item.unit_price) || 0,
+                      customRules: taxRules
+                    });
+                    const isOverridden = !!customTaxOverrides[idx];
+                    const isThisItemUploading = uploadingItemIndex === idx;
+                    const [startSize, endSize] = parseSizeRange(item.c2_size);
+
+                    return (
+                      <div key={idx} className="bg-white border border-slate-200 rounded-2xl p-3 space-y-3 shadow-2xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            {isThisItemUploading ? (
+                              <div className="w-12 h-12 shrink-0 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex flex-col items-center justify-center text-indigo-600">
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              </div>
+                            ) : item.photo_uri ? (
+                              <div className="relative w-12 h-12 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                                <img
+                                  src={item.photo_uri}
+                                  alt={item.item_name || 'Dress'}
+                                  className="w-full h-full object-cover"
+                                  onClick={() => setViewingImageModalUrl({ url: item.photo_uri!, title: item.item_name || `Item ${idx + 1}` })}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => updateLineItem(idx, { photo_uri: null })}
+                                  className="absolute top-0.5 right-0.5 p-0.5 rounded bg-white/90 text-rose-600"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveItemCameraIndex(idx)}
+                                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10px] font-bold border border-indigo-200"
+                                >
+                                  <Camera className="w-3 h-3" />
+                                  <span>Snap</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleTriggerItemFileInput(idx)}
+                                  className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md bg-slate-50 text-slate-600 text-[9px] font-medium border border-slate-200"
+                                >
+                                  <Upload className="w-2.5 h-2.5" />
+                                  <span>Upload</span>
+                                </button>
+                              </div>
+                            )}
+
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              <input
+                                type="text"
+                                placeholder="Item Description *"
+                                value={item.item_name}
+                                onChange={(e) => updateLineItem(idx, { item_name: e.target.value })}
+                                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-indigo-500"
+                                required
+                              />
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[10px] font-bold text-slate-500">Dept:</span>
+                                <SearchableDepartmentInput
+                                  options={Array.from(new Set(hierarchyList.map(h => h.department).filter(Boolean)))}
+                                  value={item.department ?? ''}
+                                  onChange={(dept) => handleItemDepartmentChange(idx, dept)}
+                                  placeholder="Dept..."
+                                  compact
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          {lineItems.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeLineItem(idx)}
+                              className="p-1 text-slate-400 hover:text-rose-500 shrink-0"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Branch Pills & Tax Badge */}
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <span className="text-[10px] font-bold text-slate-500">Branch:</span>
+                          {locations.map(loc => {
+                            const itemBranchList = (item.location || selectedBranches.join(', ')).split(', ').map(s => s.trim());
+                            const isChecked = itemBranchList.includes(loc.name);
+                            return (
+                              <button
+                                type="button"
+                                key={loc.id}
+                                onClick={() => toggleItemBranch(idx, loc.name)}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-all flex items-center gap-1 ${
+                                  isChecked
+                                    ? 'bg-indigo-600 text-white border-indigo-700'
+                                    : 'bg-slate-50 text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                <span>{isChecked ? '✓' : '+'}</span>
+                                <span>{loc.name}</span>
+                              </button>
+                            );
+                          })}
+                          <span className={`ml-auto inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                            isOverridden
+                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : taxBadgeInfo.isTextile
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                              : 'bg-blue-50 text-blue-700 border-blue-300'
+                          }`}>
+                            {isOverridden ? `Manual ${item.tax_percent}% GST` : taxBadgeInfo.badge}
+                          </span>
+                        </div>
+
+                        {/* Design & Size Range (Start Size & End Size) */}
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Design (Opt)</label>
+                            <input
+                              type="text"
+                              placeholder="Floral, Plain..."
+                              value={item.c3_design || ''}
+                              onChange={(e) => updateLineItem(idx, { c3_design: e.target.value })}
+                              className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Start Size</label>
+                            <input
+                              type="text"
+                              placeholder="e.g. S / 28"
+                              value={startSize}
+                              onChange={(e) => updateLineItem(idx, { c2_size: formatSizeRange(e.target.value, endSize) })}
+                              className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">End Size</label>
+                            <input
+                              type="text"
+                              placeholder="e.g. XL / 36"
+                              value={endSize}
+                              onChange={(e) => updateLineItem(idx, { c2_size: formatSizeRange(startSize, e.target.value) })}
+                              className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Qty, Rate (Opt), GST & Total */}
+                        <div className="grid grid-cols-3 gap-2 items-end">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Qty *</label>
+                            <input
+                              type="number"
+                              min="1"
+                              placeholder="1"
+                              value={item.quantity_ordered === 0 ? '' : item.quantity_ordered}
+                              onChange={(e) => updateLineItem(idx, { quantity_ordered: e.target.value === '' ? 0 : Number(e.target.value) })}
+                              className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Rate ₹ (Opt)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="0"
+                              value={item.unit_price === 0 ? '' : item.unit_price}
+                              onChange={(e) => updateLineItem(idx, { unit_price: e.target.value === '' ? 0 : Number(e.target.value) })}
+                              className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">GST %</label>
+                            <select
+                              value={item.tax_percent}
+                              onChange={(e) => updateLineItem(idx, { tax_percent: Number(e.target.value) }, true)}
+                              className="w-full px-1.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
+                            >
+                              <option value="0">0%</option>
+                              <option value="5">5%</option>
+                              <option value="12">12%</option>
+                              <option value="18">18%</option>
+                              <option value="28">28%</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px]">
+                          <span className="text-slate-500">Taxable: ₹{item.taxable_amount.toFixed(2)}</span>
+                          <span className="font-bold text-slate-900">Total: ₹{item.total_price.toFixed(2)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table Layout */}
+                <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
                       <tr>
                         <th className="p-3 w-20">Dress Photo</th>
                         <th className="p-3 min-w-[200px]">Item Description &amp; Dept</th>
                         <th className="p-3 w-28 min-w-[110px]">Design (Opt)</th>
-                        <th className="p-3 w-28 min-w-[110px]">Size (Opt)</th>
+                        <th className="p-3 w-36 min-w-[140px]">Start &amp; End Size (Opt)</th>
                         <th className="p-3 w-20 min-w-[70px]">Qty *</th>
-                        <th className="p-3 w-32 min-w-[110px]">Amount / Price (₹) *</th>
+                        <th className="p-3 w-32 min-w-[110px]">Amount / Price (₹) (Opt)</th>
                         <th className="p-3 w-20 min-w-[70px]">GST %</th>
                         <th className="p-3 text-right min-w-[80px]">Taxable</th>
                         <th className="p-3 text-right min-w-[90px]">Total (₹)</th>
@@ -1382,15 +1611,30 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               />
                             </td>
 
-                            {/* Size (Optional / Not mandatory) */}
+                            {/* Size Range: Starting Size & Ending Size (Optional) */}
                             <td className="p-2">
-                              <input
-                                type="text"
-                                placeholder="M, L, XL, Free (Opt)"
-                                value={item.c2_size || ''}
-                                onChange={(e) => updateLineItem(idx, { c2_size: e.target.value })}
-                                className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                              />
+                              {(() => {
+                                const [startSize, endSize] = parseSizeRange(item.c2_size);
+                                return (
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="text"
+                                      placeholder="Start"
+                                      value={startSize}
+                                      onChange={(e) => updateLineItem(idx, { c2_size: formatSizeRange(e.target.value, endSize) })}
+                                      className="w-full px-1.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                                    />
+                                    <span className="text-slate-400 text-[10px]">-</span>
+                                    <input
+                                      type="text"
+                                      placeholder="End"
+                                      value={endSize}
+                                      onChange={(e) => updateLineItem(idx, { c2_size: formatSizeRange(startSize, e.target.value) })}
+                                      className="w-full px-1.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                                    />
+                                  </div>
+                                );
+                              })()}
                             </td>
 
                             {/* Qty (Mandatory) */}
@@ -1398,24 +1642,24 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               <input
                                 type="number"
                                 min="1"
-                                value={item.quantity_ordered}
-                                onChange={(e) => updateLineItem(idx, { quantity_ordered: Number(e.target.value) })}
+                                placeholder="1"
+                                value={item.quantity_ordered === 0 ? '' : item.quantity_ordered}
+                                onChange={(e) => updateLineItem(idx, { quantity_ordered: e.target.value === '' ? 0 : Number(e.target.value) })}
                                 className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
                                 required
                               />
                             </td>
 
-                            {/* Unit Price / Amount (Mandatory) */}
+                            {/* Unit Price / Amount (Optional) */}
                             <td className="p-2">
                               <input
                                 type="number"
                                 min="0"
                                 step="0.01"
-                                placeholder="Amount ₹"
-                                value={item.unit_price}
-                                onChange={(e) => updateLineItem(idx, { unit_price: Number(e.target.value) })}
+                                placeholder="0"
+                                value={item.unit_price === 0 ? '' : item.unit_price}
+                                onChange={(e) => updateLineItem(idx, { unit_price: e.target.value === '' ? 0 : Number(e.target.value) })}
                                 className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
-                                required
                               />
                             </td>
 
