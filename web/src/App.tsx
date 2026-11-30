@@ -26,6 +26,9 @@ const DeliveriesView = lazy(() =>
 const InventorySuppliersView = lazy(() =>
   import('./components/InventorySuppliersView').then((m) => ({ default: m.InventorySuppliersView }))
 );
+const ReportsView = lazy(() =>
+  import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
@@ -186,6 +189,7 @@ export function App() {
     planner: true,
     deliveries: isAdmin || !!currentUser?.show_procurement,
     inventory: isAdmin || !!currentUser?.show_inventory,
+    reports: isAdmin || !!currentUser?.show_report,
     settings: isAdmin || !!currentUser?.show_admin_panel,
   };
 
@@ -285,6 +289,13 @@ export function App() {
             suppliers={suppliers}
             onRefresh={fetchData}
             currentUser={currentUser}
+          />
+        )}
+
+        {currentTab === 'reports' && (
+          <ReportsView
+            orders={orders}
+            suppliers={suppliers}
           />
         )}
 

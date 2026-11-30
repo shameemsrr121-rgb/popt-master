@@ -11,7 +11,8 @@ import {
   Download,
   User as UserIcon,
   Menu,
-  X
+  X,
+  BarChart3
 } from 'lucide-react';
 import { User, CompanyProfile } from '../types';
 
@@ -120,6 +121,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       label: 'Store Hierarchy & Vendors',
       icon: FolderTree,
       visible: isAdmin || currentUser?.show_inventory === true,
+    },
+    {
+      id: 'reports',
+      label: 'Reports',
+      icon: BarChart3,
+      visible: isAdmin || currentUser?.show_report === true,
     },
     {
       id: 'settings',

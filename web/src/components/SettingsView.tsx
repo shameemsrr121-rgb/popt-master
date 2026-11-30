@@ -13,6 +13,7 @@ import {
   Percent,
   Calculator,
   Download,
+  Edit2,
 } from 'lucide-react';
 import { CompanyProfile, User, Location, TaxRule } from '../types';
 import { supabase, hashPassword } from '../lib/supabase';
@@ -64,28 +65,55 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newFullName, setNewFullName] = useState('');
-  const [newRole, setNewRole] = useState('Procurement Lead');
+  const [newRole, setNewRole] = useState('PO & Reports');
+  const [customRoleName, setCustomRoleName] = useState('');
+  const [editingUserId, setEditingUserId] = useState<number | null>(null);
   const [isCreatingUser, setIsCreatingUser] = useState(false);
 
-  // Module permissions for new user
+  // Module permissions for new / edited user
   const [modProcurement, setModProcurement] = useState(true);
-  const [modInventory, setModInventory] = useState(true);
+  const [modInventory, setModInventory] = useState(false);
   const [modReport, setModReport] = useState(true);
   const [modAdminPanel, setModAdminPanel] = useState(false);
   const [modCanDeletePO, setModCanDeletePO] = useState(false);
 
-  // Auto-check / auto-uncheck when role changes
-  useEffect(() => {
-    if (newRole === 'Administrator') {
+  // Auto-check / auto-uncheck when role preset changes (only when creating or explicitly switching preset)
+  const applyRolePreset = (roleValue: string) => {
+    setNewRole(roleValue);
+    if (roleValue === 'Administrator') {
       setModProcurement(true);
       setModInventory(true);
       setModReport(true);
       setModAdminPanel(true);
       setModCanDeletePO(true);
+    } else if (roleValue === 'PO & Reports') {
+      setModProcurement(true);
+      setModInventory(false);
+      setModReport(true);
+      setModAdminPanel(false);
+      setModCanDeletePO(false);
+    } else if (roleValue === 'Reports Viewer') {
+      setModProcurement(false);
+      setModInventory(false);
+      setModReport(true);
+      setModAdminPanel(false);
+      setModCanDeletePO(false);
+    } else if (roleValue === 'Store Keeper') {
+      setModProcurement(true);
+      setModInventory(true);
+      setModReport(false);
+      setModAdminPanel(false);
+      setModCanDeletePO(false);
+    } else if (roleValue === 'Procurement Lead') {
+      setModProcurement(true);
+      setModInventory(true);
+      setModReport(true);
+      setModAdminPanel(false);
+      setModCanDeletePO(false);
     } else {
       setModAdminPanel(false);
     }
-  }, [newRole]);
+  };
 
   useEffect(() => {
     fetchUsers();
@@ -182,8 +210,75 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const resetUserForm = () => {
+    setEditingUserId(null);
+    setNewUsername('');
+    setNewPassword('');
+    setNewFullName('');
+    setCustomRoleName('');
+    applyRolePreset('PO & Reports');
+  };
+
+  const handleStartEditUser = (u: User) => {
+    const presets = ['PO & Reports', 'Procurement Lead', 'Reports Viewer', 'Store Keeper', 'Administrator'];
+    setEditingUserId(u.id);
+    setNewUsername(u.username);
+    setNewPassword('');
+    setNewFullName(u.full_name || '');
+    if (presets.includes(u.role)) {
+      setNewRole(u.role);
+      setCustomRoleName('');
+    } else {
+      setNewRole('Custom Role');
+      setCustomRoleName(u.role || '');
+    }
+    setModProcurement(!!u.show_procurement);
+    setModInventory(!!u.show_inventory);
+    setModReport(!!u.show_report);
+    setModCanDeletePO(!!u.can_delete_po);
+    setModAdminPanel(!!u.is_admin || !!u.show_admin_panel);
+  };
+
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    const resolvedRole = newRole === 'Custom Role' ? customRoleName.trim() : newRole;
+    if (!resolvedRole) {
+      alert('Please enter a custom role name');
+      return;
+    }
+
+    if (editingUserId !== null) {
+      setIsCreatingUser(true);
+      try {
+        const isAdminRole = resolvedRole === 'Administrator';
+        const payload: Record<string, any> = {
+          full_name: newFullName.trim(),
+          role: resolvedRole,
+          is_admin: isAdminRole,
+          can_delete_po: modCanDeletePO,
+          show_procurement: modProcurement,
+          show_inventory: modInventory,
+          show_supplier: modInventory,
+          show_report: modReport,
+          show_admin_panel: isAdminRole || modAdminPanel,
+          updated_at: new Date().toISOString(),
+        };
+        if (newPassword.trim()) {
+          payload.password_hash = await hashPassword(newPassword.trim());
+        }
+        const { error } = await supabase.from('users').update(payload).eq('id', editingUserId);
+        if (error) throw error;
+        alert(`Updated role & access for ${newUsername}!`);
+        resetUserForm();
+        fetchUsers();
+      } catch (err: any) {
+        alert(`Error updating user: ${err.message}`);
+      } finally {
+        setIsCreatingUser(false);
+      }
+      return;
+    }
+
     if (!newUsername.trim() || !newPassword.trim()) {
       alert('Username and password are required');
       return;
@@ -191,13 +286,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
     setIsCreatingUser(true);
     try {
-      const isAdminRole = newRole === 'Administrator';
+      const isAdminRole = resolvedRole === 'Administrator';
       const hashedPassword = await hashPassword(newPassword.trim());
       const { error } = await supabase.from('users').insert({
         username: newUsername.trim().toLowerCase(),
         password_hash: hashedPassword,
         full_name: newFullName.trim(),
-        role: newRole,
+        role: resolvedRole,
         is_admin: isAdminRole,
         can_delete_po: modCanDeletePO,
         show_procurement: modProcurement,
@@ -211,15 +306,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       if (error) throw error;
       alert(`User ${newUsername} created successfully!`);
-      setNewUsername('');
-      setNewPassword('');
-      setNewFullName('');
-      setNewRole('Procurement Lead');
-      setModProcurement(true);
-      setModInventory(true);
-      setModReport(true);
-      setModAdminPanel(false);
-      setModCanDeletePO(false);
+      resetUserForm();
       fetchUsers();
     } catch (err: any) {
       alert(`Error creating user: ${err.message}`);
@@ -504,6 +591,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           {u.show_procurement && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700">PO</span>
                           )}
+                          {u.show_report && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700">Reports</span>
+                          )}
                           {u.show_inventory && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">Hierarchy</span>
                           )}
@@ -513,14 +603,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        {u.username !== 'admin' && (
+                        <div className="inline-flex items-center gap-1">
                           <button
-                            onClick={() => handleDeleteUser(u.id, u.username)}
-                            className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                            type="button"
+                            onClick={() => handleStartEditUser(u)}
+                            title="Edit Role & Access"
+                            className="p-1 text-slate-400 hover:text-indigo-600 rounded"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Edit2 className="w-4 h-4" />
                           </button>
-                        )}
+                          {u.username !== 'sa' && u.username !== 'admin' && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteUser(u.id, u.username)}
+                              title="Delete User"
+                              className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -529,11 +631,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          {/* Create User Form */}
+          {/* Create / Edit User & Role Form */}
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5">
-            <h2 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
-              <Plus className="w-5 h-5 text-indigo-600" /> Add Team Member
-            </h2>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <Plus className="w-5 h-5 text-indigo-600" />
+                {editingUserId !== null ? `Edit Role: ${newUsername}` : 'Add Team Member & Role'}
+              </h2>
+              {editingUserId !== null && (
+                <button
+                  type="button"
+                  onClick={resetUserForm}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-700 underline"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
             <form onSubmit={handleCreateUser} className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Username *</label>
@@ -542,19 +656,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   placeholder="e.g. buyer1"
                   value={newUsername}
                   onChange={(e) => setNewUsername(e.target.value)}
-                  className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
+                  disabled={editingUserId !== null}
+                  className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-sm disabled:opacity-60"
                   required
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Password *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {editingUserId !== null ? 'New Password (leave blank to keep current)' : 'Password *'}
+                </label>
                 <input
                   type="password"
-                  placeholder="Password"
+                  placeholder={editingUserId !== null ? 'Optional new password' : 'Password'}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
-                  required
+                  required={editingUserId === null}
                 />
               </div>
               <div>
@@ -568,24 +685,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Designation / Role</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Designation / Role Preset</label>
                 <select
                   value={newRole}
-                  onChange={(e) => setNewRole(e.target.value)}
+                  onChange={(e) => applyRolePreset(e.target.value)}
                   className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                 >
+                  <option value="PO & Reports">PO &amp; Reports</option>
                   <option value="Procurement Lead">Procurement Lead / Buyer</option>
+                  <option value="Reports Viewer">Reports Viewer</option>
                   <option value="Store Keeper">Store Keeper / Warehouse</option>
                   <option value="Administrator">Administrator</option>
+                  <option value="Custom Role">Custom Role...</option>
                 </select>
               </div>
+              {newRole === 'Custom Role' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Custom Role Name *</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. PO & Reports Staff"
+                    value={customRoleName}
+                    onChange={(e) => setCustomRoleName(e.target.value)}
+                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
+                    required
+                  />
+                </div>
+              )}
 
               {/* Module Access Checkboxes */}
               <div className="pt-1">
                 <p className="text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">Module Access</p>
                 <div className="space-y-2 bg-slate-50 rounded-xl p-3 border border-slate-200">
                   {([
-                    { label: 'Purchase Orders & Procurement', checked: modProcurement, onChange: setModProcurement, id: 'mod_proc' },
+                    { label: 'Purchase Orders & Deliveries', checked: modProcurement, onChange: setModProcurement, id: 'mod_proc' },
+                    { label: 'Reports & Analytics', checked: modReport, onChange: setModReport, id: 'mod_rep' },
                     { label: 'Store Hierarchy & Supplier Directory', checked: modInventory, onChange: setModInventory, id: 'mod_inv' },
                     { label: 'Can Delete Purchase Orders', checked: modCanDeletePO, onChange: setModCanDeletePO, id: 'mod_delpo' },
                   ] as { label: string; checked: boolean; onChange: (v: boolean) => void; id: string }[]).map((item) => (
@@ -624,7 +758,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   disabled={isCreatingUser}
                   className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition-all"
                 >
-                  {isCreatingUser ? 'Creating...' : 'Create User Account'}
+                  {isCreatingUser
+                    ? 'Saving...'
+                    : editingUserId !== null
+                    ? 'Save Role & Permissions'
+                    : 'Create User Account'}
                 </button>
               </div>
             </form>
