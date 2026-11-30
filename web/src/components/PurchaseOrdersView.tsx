@@ -114,8 +114,24 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     [hierarchyList]
   );
   
-  // Multi-branch selection
-  const [selectedBranches, setSelectedBranches] = useState<string[]>(['Central Warehouse']);
+  const branchLocations = useMemo(
+    () =>
+      locations.filter(
+        (l) => l.type !== 'Warehouse' && !l.name.toLowerCase().includes('warehouse')
+      ),
+    [locations]
+  );
+
+  const warehouseLocation = useMemo(
+    () =>
+      locations.find(
+        (l) => l.type === 'Warehouse' || l.name.toLowerCase().includes('warehouse')
+      )?.name || 'Central Warehouse',
+    [locations]
+  );
+
+  // Multi-branch selection (stocks for branches only; warehouse is for delivery)
+  const [selectedBranches, setSelectedBranches] = useState<string[]>([]);
 
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -180,12 +196,16 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     });
   }, []);
 
-  // Sync initial branches if locations change
+  // Sync initial branches if locations change (never include warehouse as a stock branch)
   useEffect(() => {
-    if (locations.length > 0 && selectedBranches.length === 0) {
-      setSelectedBranches([locations[0].name]);
+    if (
+      branchLocations.length > 0 &&
+      (selectedBranches.length === 0 ||
+        selectedBranches.some((b) => b.toLowerCase().includes('warehouse')))
+    ) {
+      setSelectedBranches([branchLocations[0].name]);
     }
-  }, [locations]);
+  }, [branchLocations]);
 
   // Handle department change & auto-populate division, section, tax type
   const handleDepartmentChange = (deptName: string) => {
@@ -305,7 +325,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   };
 
   const selectAllBranches = () => {
-    const allNames = locations.map(l => l.name);
+    const allNames = branchLocations.map(l => l.name);
     if (allNames.length > 0) {
       setSelectedBranches(allNames);
     }
@@ -363,7 +383,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       taxable_amount: 1500.0,
       tax_amount: 75.0,
       total_price: 1575.0,
-      location: 'Central Warehouse',
+      location: '',
       division: 'Readymade',
       section: 'Main Store',
       department: 'General',
@@ -379,7 +399,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     const defaultDiv = autoDivision || 'Readymade';
     const defaultSec = autoSection || 'Main Store';
     const defaultType = autoTaxType || 'Readymade';
-    const defaultLoc = selectedBranches.join(', ') || 'Central Warehouse';
+    const defaultLoc = selectedBranches.join(', ') || branchLocations[0]?.name || '';
 
     const defaultTaxResult = calculateTaxRate({
       itemName: '',
@@ -601,7 +621,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       const grandTotal = calculateGrandTotal();
 
       // 1. Insert Purchase Order
-      const finalBranches = selectedBranches.length > 0 ? selectedBranches.join(', ') : 'Central Warehouse';
+      const cleanBranches = selectedBranches.filter(b => !b.toLowerCase().includes('warehouse'));
+      const finalBranches = cleanBranches.length > 0 ? cleanBranches.join(', ') : (branchLocations[0]?.name || '');
       const poPayload: Record<string, any> = {
         po_number: poNumber,
         supplier_id: Number(supplierId),
@@ -1219,12 +1240,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                 </div>
 
-                {/* Step 3: Multi-Branch Selection */}
+                {/* Step 3: Multi-Branch Selection (Stocks for Branches; Delivery to Warehouse) */}
                 <div className="pt-2 border-t border-slate-200/60">
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                       <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">3</span>
-                      Destination Branches (Multi-Branch Selection) *
+                      Stock Branches *
                     </label>
                     <div className="flex items-center gap-2">
                       <button
@@ -1243,7 +1264,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
                   {/* Multi-Branch Checkboxes / Selection Pills */}
                   <div className="flex flex-wrap gap-2">
-                    {locations.map(loc => {
+                    {branchLocations.map(loc => {
                       const isSelected = selectedBranches.includes(loc.name);
                       return (
                         <button
@@ -1265,9 +1286,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         </button>
                       );
                     })}
-                    {locations.length === 0 && (
-                      <span className="text-xs text-slate-400">Defaulting to Central Warehouse</span>
+                    {branchLocations.length === 0 && (
+                      <span className="text-xs text-slate-400">No branches configured</span>
                     )}
+                  </div>
+                  <div className="mt-2 text-[11px] text-slate-500 font-medium">
+                    🚚 Delivery Warehouse: <span className="font-bold text-slate-700">{warehouseLocation}</span>
                   </div>
                 </div>
               </div>
@@ -1844,18 +1868,20 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   )}
                 </div>
                 <div>
-                  <div className="font-bold text-slate-400 uppercase tracking-wider mb-1">Destination Branches / Deliver To:</div>
-                  <div className="text-sm font-bold text-slate-900">{selectedPOForView.location}</div>
-                  <div className="text-slate-600 mt-0.5">Created By: {selectedPOForView.created_by}</div>
-                  {selectedPOForView.location.includes(',') && (
-                    <div className="flex flex-wrap gap-1 mt-1.5">
-                      {selectedPOForView.location.split(',').map((branch, bi) => (
+                  <div className="font-bold text-slate-400 uppercase tracking-wider mb-1">Delivery Warehouse &amp; Stock Branches:</div>
+                  <div className="text-xs font-semibold text-slate-700 mb-1">🚚 Delivery: {warehouseLocation}</div>
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {selectedPOForView.location
+                      .split(',')
+                      .map((b) => b.trim())
+                      .filter((b) => b && !b.toLowerCase().includes('warehouse'))
+                      .map((branch, bi) => (
                         <span key={bi} className="inline-block px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-semibold text-slate-700">
-                          📍 {branch.trim()}
+                          📍 {branch}
                         </span>
                       ))}
-                    </div>
-                  )}
+                  </div>
+                  <div className="text-slate-600 mt-1.5">Created By: {selectedPOForView.created_by}</div>
                 </div>
               </div>
 
