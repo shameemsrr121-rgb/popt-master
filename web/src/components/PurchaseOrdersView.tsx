@@ -1767,27 +1767,30 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
       {/* PO DETAIL & PRINT MODAL */}
       {selectedPOForView && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm overflow-y-auto p-2 sm:p-4">
-          <div className="min-h-full flex items-center justify-center py-6 sm:py-8">
-            <div className="bg-white rounded-3xl max-w-3xl w-full p-4 sm:p-8 shadow-2xl border border-slate-100 my-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 no-print">
-              <span className="text-sm font-bold text-slate-400">PURCHASE ORDER INVOICE</span>
-              <div className="flex items-center gap-2">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm overflow-y-auto overflow-x-hidden p-2 sm:p-4"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          <div className="min-h-full flex items-center justify-center py-4 sm:py-8">
+            <div className="bg-white rounded-2xl sm:rounded-3xl max-w-3xl w-full max-w-full overflow-x-hidden p-3.5 sm:p-8 shadow-2xl border border-slate-100 my-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100 no-print">
+              <span className="text-xs sm:text-sm font-bold text-slate-400">PURCHASE ORDER INVOICE</span>
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   onClick={() => handleOpenWhatsAppShare(selectedPOForView)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors"
                 >
-                  <MessageCircle className="w-3.5 h-3.5" /> Send on WhatsApp
+                  <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                 </button>
                 <button
                   onClick={() => handleQuickDownloadPDF(selectedPOForView)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors"
                 >
-                  <Download className="w-3.5 h-3.5" /> Download PDF
+                  <Download className="w-3.5 h-3.5" /> PDF
                 </button>
                 <button
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shadow-sm transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shadow-sm transition-colors"
                 >
                   <Printer className="w-3.5 h-3.5" /> Print
                 </button>
@@ -1801,19 +1804,19 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
             </div>
 
             {/* Printable Content */}
-            <div className="mt-6 space-y-6">
+            <div className="mt-5 sm:mt-6 space-y-5 sm:space-y-6">
               {/* Header */}
-              <div className="flex items-start justify-between border-b pb-6">
-                <div>
-                  <h1 className="text-2xl font-black text-slate-900">{companyProfile?.company_name || 'PO Master'}</h1>
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b pb-5 sm:pb-6">
+                <div className="min-w-0">
+                  <h1 className="text-xl sm:text-2xl font-black text-slate-900 break-words">{companyProfile?.company_name || 'PO Master'}</h1>
                   <p className="text-xs text-slate-500 mt-1">{companyProfile?.address}</p>
-                  <p className="text-xs text-slate-500">{companyProfile?.phone} • {companyProfile?.email}</p>
+                  <p className="text-xs text-slate-500 break-words">{companyProfile?.phone} • {companyProfile?.email}</p>
                   {companyProfile?.gst_number && (
                     <p className="text-xs font-bold text-indigo-600 mt-1">GSTIN: {companyProfile.gst_number}</p>
                   )}
                 </div>
-                <div className="text-right">
-                  <div className="text-xl font-black text-indigo-600">{selectedPOForView.po_number}</div>
+                <div className="sm:text-right shrink-0">
+                  <div className="text-lg sm:text-xl font-black text-indigo-600">{selectedPOForView.po_number}</div>
                   <div className="text-xs text-slate-500 mt-1">
                     Date: {new Date(Number(selectedPOForView.order_date_millis)).toLocaleDateString('en-IN')}
                   </div>
@@ -1829,7 +1832,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               </div>
 
               {/* Vendor & Delivery Box */}
-              <div className="grid grid-cols-2 gap-6 bg-slate-50 p-4 rounded-xl text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 bg-slate-50 p-3.5 sm:p-4 rounded-xl text-xs">
                 <div>
                   <div className="font-bold text-slate-400 uppercase tracking-wider mb-1">Vendor / Supplier:</div>
                   <div className="text-sm font-bold text-slate-900">{selectedPOForView.supplier_name}</div>
@@ -1870,8 +1873,65 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </div>
               )}
 
-              {/* Items Table */}
-              <div>
+              {/* Mobile Card View for PO Detail Items (prevents horizontal overflow) */}
+              <div className="md:hidden space-y-2.5">
+                {selectedPOForView.items && selectedPOForView.items.length > 0 ? (
+                  selectedPOForView.items.map((item, idx) => {
+                    const taxRate = Number(item.tax_percent) || 0;
+                    const displayPhoto = item.photo_uri || (selectedPOForView.items?.length === 1 ? selectedPOForView.photo_uri : null);
+                    return (
+                      <div key={idx} className="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
+                        <div className="flex items-start gap-2.5">
+                          {displayPhoto ? (
+                            <img
+                              src={displayPhoto}
+                              alt={item.c3_design || item.item_name}
+                              onClick={() => setViewingImageModalUrl({ url: displayPhoto, title: item.c3_design || item.item_name })}
+                              className="w-12 h-12 shrink-0 object-cover rounded-lg border border-slate-200"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 shrink-0 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300">
+                              <ImageIcon className="w-4 h-4" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-slate-900 text-xs break-words">{item.c3_design || item.item_name}</div>
+                            {item.c2_size && (
+                              <div className="text-[11px] text-slate-500">Size: {item.c2_size}</div>
+                            )}
+                            {(item.department || item.division) && (
+                              <span className="inline-block mt-0.5 text-[10px] text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100">
+                                {item.department} {item.division ? `(${item.division})` : ''}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] pt-2 border-t border-slate-100">
+                          <div className="text-slate-500">Qty: <span className="font-bold text-slate-800">{item.quantity_ordered}</span></div>
+                          <div className="text-right text-slate-500">Rate: <span className="font-semibold text-slate-800">₹{Number(item.unit_price).toFixed(2)}</span></div>
+                          <div className="text-slate-500">Taxable: <span className="text-slate-700">₹{Number(item.taxable_amount || 0).toFixed(2)}</span></div>
+                          <div className="text-right text-indigo-600">GST ({taxRate}%): ₹{Number(item.tax_amount || 0).toFixed(2)}</div>
+                        </div>
+                        <div className="flex justify-between items-center pt-1.5 border-t border-slate-100 text-xs font-bold text-slate-900">
+                          <span>Item Total</span>
+                          <span>₹{Number(item.total_price).toFixed(2)}</span>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="p-3 bg-white border border-slate-200 rounded-xl text-xs space-y-1">
+                    <div className="font-semibold text-slate-800">Standard Purchase Order Items</div>
+                    <div className="flex justify-between font-bold text-slate-900 pt-1">
+                      <span>Total</span>
+                      <span>₹{Number(selectedPOForView.total_amount).toFixed(2)}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop / Print Items Table */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs border border-slate-200 rounded-xl overflow-hidden">
                   <thead className="bg-slate-100 font-bold text-slate-700">
                     <tr>
@@ -1954,7 +2014,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
               {/* Total Summary with Tax Flow Breakdown */}
               <div className="flex justify-end pt-2">
-                <div className="w-80 space-y-2 text-xs">
+                <div className="w-full sm:w-80 space-y-2 text-xs">
                   <div className="flex justify-between text-slate-600">
                     <span>Taxable Subtotal:</span>
                     <span>₹{Number(selectedPOForView.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
