@@ -220,12 +220,13 @@ export function generatePurchaseOrderPDF(
   const hasAnyImages = itemImages && itemImages.some(img => !!img);
 
   const tableData = tableItems.map((item, index) => {
-    // Format description with attributes
-    const parts = [item.item_name || 'Item'];
+    // Format design & attributes
+    const primaryLabel = item.c3_design?.trim() || item.item_name || 'Item';
+    const parts = [primaryLabel];
     const attrs = [
       item.c1_brand ? `Brand: ${item.c1_brand}` : '',
       item.c2_size ? `Size: ${item.c2_size}` : '',
-      item.c3_design ? `Design: ${item.c3_design}` : '',
+      item.c3_design && item.item_name && item.c3_design !== item.item_name ? `Item: ${item.item_name}` : '',
       item.c4_colour ? `Color: ${item.c4_colour}` : '',
       item.division ? `Div: ${item.division}` : '',
       item.department ? `Dept: ${item.department}` : ''
@@ -263,8 +264,8 @@ export function generatePurchaseOrderPDF(
   });
 
   const tableHeaders = hasAnyImages
-    ? [['#', 'Dress Photo', 'Item Description', 'Qty', 'Unit Price', 'GST', 'Total Amount']]
-    : [['#', 'Item Description', 'Qty', 'Unit Price', 'GST', 'Total Amount']];
+    ? [['#', 'Dress Photo', 'Design / Item', 'Qty', 'Unit Price', 'GST', 'Total Amount']]
+    : [['#', 'Design / Item', 'Qty', 'Unit Price', 'GST', 'Total Amount']];
 
   const columnStylesConfig: any = hasAnyImages
     ? {

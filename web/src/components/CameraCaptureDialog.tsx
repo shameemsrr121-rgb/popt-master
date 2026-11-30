@@ -204,13 +204,22 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
               <AlertCircle className="w-12 h-12 text-amber-400 mx-auto" />
               <p className="text-sm text-slate-300 font-medium">{cameraError}</p>
               
-              <button
-                type="button"
-                onClick={() => fileFallbackRef.current?.click()}
-                className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all shadow-md"
-              >
-                <Camera className="w-4 h-4" /> Open Device Camera
-              </button>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileFallbackRef.current?.click()}
+                  className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all shadow-md"
+                >
+                  <Camera className="w-4 h-4" /> Open Device Camera
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startCamera(facingMode)}
+                  className="w-full py-2 px-4 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all border border-slate-700"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Retry Camera Permission
+                </button>
+              </div>
             </div>
           ) : (
             <>

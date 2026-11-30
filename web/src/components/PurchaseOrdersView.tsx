@@ -1876,7 +1876,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   <thead className="bg-slate-100 font-bold text-slate-700">
                     <tr>
                       <th className="p-2.5 w-14 text-center">Photo</th>
-                      <th className="p-2.5">Item Description</th>
+                      <th className="p-2.5">Design / Item</th>
                       <th className="p-2.5 text-center">Qty</th>
                       <th className="p-2.5 text-right">Unit Price</th>
                       <th className="p-2.5 text-center">GST %</th>
@@ -1908,13 +1908,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               )}
                             </td>
                             <td className="p-2.5">
-                              <span className="font-semibold text-slate-900">{item.item_name}</span>
+                              <span className="font-semibold text-slate-900">{item.c3_design || item.item_name}</span>
                               <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                                {(item.c3_design || item.c2_size) && (
+                                {item.c2_size && (
                                   <span className="inline-block text-[10px] text-slate-500 font-medium">
-                                    {item.c3_design && `Design: ${item.c3_design}`}
-                                    {item.c3_design && item.c2_size && ' • '}
-                                    {item.c2_size && `Size: ${item.c2_size}`}
+                                    Size: {item.c2_size}
                                   </span>
                                 )}
                                 {(item.department || item.division) && (
