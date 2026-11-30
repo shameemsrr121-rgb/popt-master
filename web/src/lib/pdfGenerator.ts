@@ -220,16 +220,20 @@ export function generatePurchaseOrderPDF(
   const hasAnyImages = itemImages && itemImages.some(img => !!img);
 
   const tableData = tableItems.map((item, index) => {
-    // Format design & attributes
-    const primaryLabel = item.c3_design?.trim() || item.item_name || 'Item';
-    const parts = [primaryLabel];
+    // Format design & attributes (never show legacy 'Cotton Fabric Roll', 'General', or 'Item #N')
+    const rawName = (item.item_name || '').trim();
+    const isLegacyPlaceholder =
+      !rawName ||
+      ['cotton fabric roll', 'general', 'item'].includes(rawName.toLowerCase()) ||
+      /^item #\d+$/i.test(rawName);
+    const designLabel = item.c3_design?.trim() || (!isLegacyPlaceholder ? rawName : '');
+    const parts = [designLabel || '—'];
     const attrs = [
       item.c1_brand ? `Brand: ${item.c1_brand}` : '',
       item.c2_size ? `Size: ${item.c2_size}` : '',
-      item.c3_design && item.item_name && item.c3_design !== item.item_name ? `Item: ${item.item_name}` : '',
       item.c4_colour ? `Color: ${item.c4_colour}` : '',
       item.division ? `Div: ${item.division}` : '',
-      item.department ? `Dept: ${item.department}` : ''
+      item.department && item.department.toLowerCase() !== 'general' ? `Dept: ${item.department}` : ''
     ].filter(Boolean).join(', ');
 
     if (attrs) {

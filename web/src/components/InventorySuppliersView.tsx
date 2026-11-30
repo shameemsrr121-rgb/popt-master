@@ -15,7 +15,8 @@ import {
   Layers,
   Sparkles,
   ChevronRight,
-  Info
+  Info,
+  MapPin
 } from 'lucide-react';
 import { InventoryItem, Supplier, User, StoreHierarchyItem } from '../types';
 import { supabase, uploadPoAttachment, fileToOptimizedDataUrl } from '../lib/supabase';
@@ -58,6 +59,7 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [gstNumber, setGstNumber] = useState('');
+  const [suppLocation, setSuppLocation] = useState('');
 
   // Quick Add Store Hierarchy Modal Form
   const [newHDivision, setNewHDivision] = useState('');
@@ -98,6 +100,7 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
         phone: phone.trim(),
         email: email.trim(),
         gst_number: gstNumber.trim(),
+        address: suppLocation.trim(),
         payment_terms: '',
         rating: 4.5,
         is_active: true
@@ -107,6 +110,7 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
       setIsAddSupplierOpen(false);
       setSuppCode('');
       setSuppName('');
+      setSuppLocation('');
       onRefresh();
     } catch (err: any) {
       alert(`Error creating supplier: ${err.message}`);
@@ -145,10 +149,16 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
     await loadHierarchy();
   };
 
-  const filteredSuppliers = suppliers.filter(s => 
-    s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    s.code.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredSuppliers = suppliers
+    .filter(s =>
+      s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      s.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (s.address && s.address.toLowerCase().includes(searchQuery.toLowerCase()))
+    )
+    .sort((a, b) => {
+      const locCompare = (a.address || '').localeCompare(b.address || '');
+      return locCompare !== 0 ? locCompare : a.name.localeCompare(b.name);
+    });
 
   const filteredHierarchy = hierarchyList.filter(h => 
     h.division.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -348,10 +358,15 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredSuppliers.map(s => (
             <div key={s.id} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border">
                   {s.code}
                 </span>
+                {s.address && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                    <MapPin className="w-3 h-3" /> {s.address}
+                  </span>
+                )}
               </div>
 
               <div>
@@ -522,6 +537,16 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
                     className="w-full px-3 py-1.5 border rounded-xl text-sm"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-700">Location / City</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Surat, Mumbai, Tirupur"
+                  value={suppLocation}
+                  onChange={(e) => setSuppLocation(e.target.value)}
+                  className="w-full px-3 py-1.5 border rounded-xl text-sm"
+                />
               </div>
               <div>
                 <label className="text-xs font-semibold text-slate-700">GSTIN Number</label>

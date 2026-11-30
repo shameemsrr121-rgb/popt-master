@@ -140,6 +140,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [quickSuppName, setQuickSuppName] = useState('');
   const [quickSuppPhone, setQuickSuppPhone] = useState('');
   const [quickSuppGst, setQuickSuppGst] = useState('');
+  const [quickSuppLocation, setQuickSuppLocation] = useState('');
   const [isSavingSupplier, setIsSavingSupplier] = useState(false);
 
   // Sync supplierId when suppliers load or change
@@ -159,7 +160,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         name: quickSuppName.trim(),
         code: code,
         phone: quickSuppPhone.trim() || null,
-        gst_number: quickSuppGst.trim() || null
+        gst_number: quickSuppGst.trim() || null,
+        address: quickSuppLocation.trim() || ''
       }).select().single();
 
       if (error) throw error;
@@ -169,6 +171,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       setQuickSuppName('');
       setQuickSuppPhone('');
       setQuickSuppGst('');
+      setQuickSuppLocation('');
       setShowQuickAddSupplier(false);
       onRefresh();
     } catch (err: any) {
@@ -375,7 +378,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [lineItems, setLineItems] = useState<Array<PurchaseOrderItem>>([
     {
       item_sku: 'ITEM-001',
-      item_name: 'Cotton Fabric Roll',
+      item_name: '',
       quantity_ordered: 10,
       quantity_received: 0,
       unit_price: 150.0,
@@ -386,7 +389,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       location: '',
       division: 'Readymade',
       section: 'Main Store',
-      department: 'General',
+      department: '',
       c1_brand: '',
       c2_size: '',
       c3_design: '',
@@ -395,7 +398,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   ]);
 
   const addLineItem = () => {
-    const defaultDept = selectedDepartment || 'General';
+    const defaultDept = selectedDepartment || '';
     const defaultDiv = autoDivision || 'Readymade';
     const defaultSec = autoSection || 'Main Store';
     const defaultType = autoTaxType || 'Readymade';
@@ -572,6 +575,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       alert('Please select a supplier');
       return;
     }
+    if (!selectedDepartment || !selectedDepartment.trim()) {
+      alert('Please select or enter a Department');
+      return;
+    }
     const invalidItemIndex = lineItems.findIndex(
       item => Number(item.quantity_ordered) <= 0
     );
@@ -655,7 +662,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         po_id: poData.id,
         inventory_item_id: item.inventory_item_id || null,
         item_sku: item.item_sku || `ITEM-${idx + 1}`,
-        item_name: item.item_name?.trim() || item.c3_design?.trim() || item.department?.trim() || selectedDepartment?.trim() || `Item #${idx + 1}`,
+        item_name: item.c3_design?.trim() || '',
         quantity_ordered: item.quantity_ordered,
         quantity_received: 0,
         unit_price: item.unit_price,
@@ -667,10 +674,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         location: item.location || finalBranches,
         division: item.division || autoDivision || 'Readymade',
         section: item.section || autoSection || 'Main Store',
-        department: item.department || selectedDepartment || 'General',
+        department: item.department?.trim() || selectedDepartment.trim(),
         c1_brand: item.c1_brand || '',
         c2_size: item.c2_size || '',
-        c3_design: item.c3_design || '',
+        c3_design: item.c3_design?.trim() ? item.c3_design.trim() : null,
         c4_colour: item.c4_colour || ''
       }));
 
@@ -1157,6 +1164,13 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                           />
                         </div>
+                        <input
+                          type="text"
+                          placeholder="Location / City (e.g. Surat, Mumbai)"
+                          value={quickSuppLocation}
+                          onChange={(e) => setQuickSuppLocation(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
                         <button
                           type="button"
                           onClick={handleQuickAddSupplier}
@@ -1921,13 +1935,21 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             </div>
                           )}
                           <div className="min-w-0 flex-1">
-                            <div className="font-bold text-slate-900 text-xs break-words">{item.c3_design || item.item_name}</div>
+                            <div className="font-bold text-slate-900 text-xs break-words">
+                              {item.c3_design?.trim() ||
+                                (item.item_name &&
+                                !['cotton fabric roll', 'general', 'item'].includes(item.item_name.trim().toLowerCase()) &&
+                                !/^item #\d+$/i.test(item.item_name.trim())
+                                  ? item.item_name
+                                  : '—')}
+                            </div>
                             {item.c2_size && (
                               <div className="text-[11px] text-slate-500">Size: {item.c2_size}</div>
                             )}
-                            {(item.department || item.division) && (
+                            {((item.department && item.department.toLowerCase() !== 'general') || item.division) && (
                               <span className="inline-block mt-0.5 text-[10px] text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100">
-                                {item.department} {item.division ? `(${item.division})` : ''}
+                                {item.department && item.department.toLowerCase() !== 'general' ? item.department : ''}{' '}
+                                {item.division ? `(${item.division})` : ''}
                               </span>
                             )}
                           </div>
@@ -1994,7 +2016,14 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               )}
                             </td>
                             <td className="p-2.5">
-                              <span className="font-semibold text-slate-900">{item.c3_design || item.item_name}</span>
+                              <span className="font-semibold text-slate-900">
+                                {item.c3_design?.trim() ||
+                                  (item.item_name &&
+                                  !['cotton fabric roll', 'general', 'item'].includes(item.item_name.trim().toLowerCase()) &&
+                                  !/^item #\d+$/i.test(item.item_name.trim())
+                                    ? item.item_name
+                                    : '—')}
+                              </span>
                               <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                                 {item.c2_size && (
                                   <span className="inline-block text-[10px] text-slate-500 font-medium">

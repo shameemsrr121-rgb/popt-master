@@ -48,17 +48,20 @@ export const SearchableSupplierSelect: React.FC<SearchableSupplierSelectProps> =
   }, [isOpen]);
 
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredSuppliers = useMemo(
-    () =>
-      normalizedQuery
-        ? suppliers.filter(
-            (s) =>
-              s.name.toLowerCase().includes(normalizedQuery) ||
-              (s.code && s.code.toLowerCase().includes(normalizedQuery))
-          )
-        : suppliers,
-    [suppliers, normalizedQuery]
-  );
+  const filteredSuppliers = useMemo(() => {
+    const list = normalizedQuery
+      ? suppliers.filter(
+          (s) =>
+            s.name.toLowerCase().includes(normalizedQuery) ||
+            (s.code && s.code.toLowerCase().includes(normalizedQuery)) ||
+            (s.address && s.address.toLowerCase().includes(normalizedQuery))
+        )
+      : [...suppliers];
+    return list.sort((a, b) => {
+      const locCompare = (a.address || '').localeCompare(b.address || '');
+      return locCompare !== 0 ? locCompare : a.name.localeCompare(b.name);
+    });
+  }, [suppliers, normalizedQuery]);
 
   return (
     <div ref={containerRef} className="relative">
@@ -98,7 +101,7 @@ export const SearchableSupplierSelect: React.FC<SearchableSupplierSelectProps> =
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search supplier name or code..."
+                placeholder="Search supplier name, code, or location..."
                 className="w-full pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
               {query && (
@@ -136,7 +139,9 @@ export const SearchableSupplierSelect: React.FC<SearchableSupplierSelectProps> =
                     }`}
                   >
                     <span className="truncate">
-                      {s.name} {s.code ? <span className="text-slate-400 font-normal">({s.code})</span> : ''}
+                      {s.name}{' '}
+                      {s.code ? <span className="text-slate-400 font-normal">({s.code})</span> : ''}
+                      {s.address ? <span className="text-indigo-500 font-normal"> • {s.address}</span> : ''}
                     </span>
                     {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
                   </button>
