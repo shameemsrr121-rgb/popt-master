@@ -229,7 +229,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleDeleteUser = async (userId: number, username: string) => {
-    if (username === 'admin') {
+    if (username === 'sa' || username === 'admin') {
       alert('The primary admin account cannot be deleted.');
       return;
     }

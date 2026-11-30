@@ -90,6 +90,24 @@ export function App() {
 
   useEffect(() => {
     if (currentUser) {
+      // Re-sync currentUser role & permissions from Supabase on startup/user change
+      supabase
+        .from('users')
+        .select('id, username, full_name, role, is_admin, can_delete_po, show_procurement, show_inventory, show_supplier, show_report, show_margin, show_google_sheets, show_admin_panel')
+        .eq('id', currentUser.id)
+        .maybeSingle()
+        .then(({ data, error }) => {
+          if (!error && data === null) {
+            handleLogout();
+          } else if (!error && data) {
+            const fresh = data as User;
+            if (JSON.stringify(fresh) !== JSON.stringify(currentUser)) {
+              setCurrentUser(fresh);
+              localStorage.setItem('popt_user_session', JSON.stringify(fresh));
+            }
+          }
+        });
+
       fetchData();
 
       const scheduleRefresh = () => {
@@ -142,6 +160,16 @@ export function App() {
 
   const handleLogout = () => {
     setCurrentUser(null);
+    setCurrentTab('dashboard');
+    setIsCreatePOOpen(false);
+    setIsCreateTripOpen(false);
+    setSelectedPOForView(null);
+    setOrders([]);
+    setPlans([]);
+    setSuppliers([]);
+    setLocations([]);
+    setInventory([]);
+    setTaxRules([]);
     localStorage.removeItem('popt_user_session');
   };
 

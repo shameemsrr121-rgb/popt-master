@@ -35,7 +35,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
       // Prefer server-side RPC so public.users password_hash is never exposed to the client
       const { data: rpcData, error: rpcError } = await supabase
-        .rpc('verify_user_login', {
+        .rpc('verify_user_login_v2', {
           p_username: sanitizedUser,
           p_password_hash: hashedPass,
         });
@@ -142,6 +142,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Enter username"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 className="w-full pl-10 pr-4 py-2.5 bg-slate-900/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 required
               />

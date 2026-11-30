@@ -268,8 +268,13 @@ RETURNS TABLE (
     full_name TEXT,
     role TEXT,
     is_admin BOOLEAN,
+    can_delete_po BOOLEAN,
     show_procurement BOOLEAN,
     show_inventory BOOLEAN,
+    show_supplier BOOLEAN,
+    show_report BOOLEAN,
+    show_margin BOOLEAN,
+    show_google_sheets BOOLEAN,
     show_admin_panel BOOLEAN
 )
 LANGUAGE plpgsql
@@ -279,7 +284,9 @@ AS $$
 BEGIN
     RETURN QUERY
     SELECT u.id, u.username, u.full_name, u.role, u.is_admin,
-           u.show_procurement, u.show_inventory, u.show_admin_panel
+           u.can_delete_po, u.show_procurement, u.show_inventory,
+           u.show_supplier, u.show_report, u.show_margin,
+           u.show_google_sheets, u.show_admin_panel
     FROM public.users u
     WHERE u.username = lower(trim(p_username))
       AND u.password_hash = p_password_hash
