@@ -93,7 +93,6 @@ export async function sharePurchaseOrderOnWhatsApp(
   company?: CompanyProfile | null,
   overridePhone?: string
 ): Promise<{ method: 'share_api' | 'wa_link'; success: boolean }> {
-  const messageText = formatPurchaseOrderWhatsAppMessage(po, supplier, company);
   const targetPhone = sanitizeWhatsAppPhone(overridePhone || supplier?.phone || '');
   const pdfFileName = `${po.po_number || 'Purchase_Order'}.pdf`;
 
@@ -117,12 +116,10 @@ export async function sharePurchaseOrderOnWhatsApp(
     canShareFile = false;
   }
 
-  // Attempt Web Share API if supported
+  // Attempt Web Share API if supported (PDF file only, no text)
   if (canShareFile && pdfFile && navigator.share) {
     try {
       await navigator.share({
-        title: `Purchase Order ${po.po_number}`,
-        text: messageText,
         files: [pdfFile]
       });
       return { method: 'share_api', success: true };
@@ -135,21 +132,14 @@ export async function sharePurchaseOrderOnWhatsApp(
     }
   }
 
-  // Fallback: Download PDF for the user to attach, and open wa.me link with formatted message
+  // Fallback: Download PDF for the user to attach, and open WhatsApp without pre-filled text
   try {
     await downloadPurchaseOrderPDF(po, supplier, company);
   } catch (downloadErr) {
     console.error('PDF download error:', downloadErr);
   }
 
-  // Open WhatsApp Web or mobile app
-  const encodedText = encodeURIComponent(messageText);
-  let whatsappUrl = `https://wa.me/?text=${encodedText}`;
-  if (targetPhone) {
-    whatsappUrl = `https://wa.me/${targetPhone}?text=${encodedText}`;
-  }
-
-  // Open in new window/tab
+  const whatsappUrl = targetPhone ? `https://wa.me/${targetPhone}` : 'https://wa.me/';
   window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
   return { method: 'wa_link', success: true };
 }
