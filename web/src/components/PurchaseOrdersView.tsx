@@ -553,10 +553,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       return;
     }
     const invalidItemIndex = lineItems.findIndex(
-      item => !item.item_name || !item.item_name.trim() || Number(item.quantity_ordered) <= 0
+      item => Number(item.quantity_ordered) <= 0
     );
     if (invalidItemIndex !== -1) {
-      alert(`Item #${invalidItemIndex + 1} is missing an "Item Description". Please enter a name or description for each product line item.`);
+      alert(`Item #${invalidItemIndex + 1} must have a Quantity greater than 0.`);
       return;
     }
 
@@ -634,7 +634,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         po_id: poData.id,
         inventory_item_id: item.inventory_item_id || null,
         item_sku: item.item_sku || `ITEM-${idx + 1}`,
-        item_name: item.item_name,
+        item_name: item.item_name?.trim() || item.c3_design?.trim() || item.department?.trim() || selectedDepartment?.trim() || `Item #${idx + 1}`,
         quantity_ordered: item.quantity_ordered,
         quantity_received: 0,
         unit_price: item.unit_price,
@@ -1215,37 +1215,27 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                 </div>
 
-                {/* Mobile Card Layout (prevents horizontal stretching on phones) */}
+                {/* Mobile Card Layout (1-by-1 fields: Pic, Design, Size, Qty, Rate) */}
                 <div className="md:hidden space-y-3">
                   {lineItems.map((item, idx) => {
-                    const taxBadgeInfo = getTaxFlowBadge({
-                      itemName: item.item_name,
-                      category: item.division || autoDivision,
-                      division: item.division || autoDivision,
-                      department: item.department || selectedDepartment,
-                      section: item.section || autoSection,
-                      unitCost: Number(item.unit_price) || 0,
-                      customRules: taxRules
-                    });
-                    const isOverridden = !!customTaxOverrides[idx];
                     const isThisItemUploading = uploadingItemIndex === idx;
                     const [startSize, endSize] = parseSizeRange(item.c2_size);
 
                     return (
-                      <div key={idx} className="bg-white border border-slate-200 rounded-2xl p-3 space-y-3 shadow-2xs">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div key={idx} className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5 shadow-2xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
                             {isThisItemUploading ? (
-                              <div className="w-12 h-12 shrink-0 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex flex-col items-center justify-center text-indigo-600">
+                              <div className="w-12 h-12 shrink-0 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex items-center justify-center text-indigo-600">
                                 <Loader2 className="w-4 h-4 animate-spin" />
                               </div>
                             ) : item.photo_uri ? (
                               <div className="relative w-12 h-12 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
                                 <img
                                   src={item.photo_uri}
-                                  alt={item.item_name || 'Dress'}
+                                  alt={`Item ${idx + 1}`}
                                   className="w-full h-full object-cover"
-                                  onClick={() => setViewingImageModalUrl({ url: item.photo_uri!, title: item.item_name || `Item ${idx + 1}` })}
+                                  onClick={() => setViewingImageModalUrl({ url: item.photo_uri!, title: item.c3_design || `Item ${idx + 1}` })}
                                 />
                                 <button
                                   type="button"
@@ -1256,94 +1246,40 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                 </button>
                               </div>
                             ) : (
-                              <div className="flex flex-col gap-1 shrink-0">
+                              <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => setActiveItemCameraIndex(idx)}
-                                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10px] font-bold border border-indigo-200"
+                                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-200"
                                 >
-                                  <Camera className="w-3 h-3" />
+                                  <Camera className="w-3.5 h-3.5" />
                                   <span>Snap</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleTriggerItemFileInput(idx)}
-                                  className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md bg-slate-50 text-slate-600 text-[9px] font-medium border border-slate-200"
+                                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-50 text-slate-600 text-xs font-medium border border-slate-200"
                                 >
-                                  <Upload className="w-2.5 h-2.5" />
+                                  <Upload className="w-3.5 h-3.5" />
                                   <span>Upload</span>
                                 </button>
                               </div>
                             )}
-
-                            <div className="min-w-0 flex-1 space-y-1.5">
-                              <input
-                                type="text"
-                                placeholder="Item Name *"
-                                value={item.item_name}
-                                onChange={(e) => updateLineItem(idx, { item_name: e.target.value })}
-                                className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-sm font-semibold focus:ring-1 focus:ring-indigo-500"
-                                required
-                              />
-                            </div>
                           </div>
 
                           {lineItems.length > 1 && (
                             <button
                               type="button"
                               onClick={() => removeLineItem(idx)}
-                              className="p-1 text-slate-400 hover:text-rose-500 shrink-0"
+                              className="p-1.5 text-slate-400 hover:text-rose-500 shrink-0"
                             >
                               <X className="w-4 h-4" />
                             </button>
                           )}
                         </div>
 
-                        {/* One-by-one stacked fields for Android & iPhone */}
+                        {/* One-by-one stacked fields: Design, Starting Size, Ending Size, Qty, Rate */}
                         <div className="space-y-2.5">
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Department</label>
-                            <SearchableDepartmentInput
-                              options={itemDepartmentOptions}
-                              value={item.department ?? ''}
-                              onChange={(dept) => handleItemDepartmentChange(idx, dept)}
-                              placeholder="Select or type department..."
-                            />
-                          </div>
-
-                          {/* Branch Pills & Tax Badge */}
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[11px] font-semibold text-slate-600">Branch:</span>
-                            {locations.map(loc => {
-                              const itemBranchList = (item.location || selectedBranches.join(', ')).split(', ').map(s => s.trim());
-                              const isChecked = itemBranchList.includes(loc.name);
-                              return (
-                                <button
-                                  type="button"
-                                  key={loc.id}
-                                  onClick={() => toggleItemBranch(idx, loc.name)}
-                                  className={`px-2 py-1 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1 ${
-                                    isChecked
-                                      ? 'bg-indigo-600 text-white border-indigo-700'
-                                      : 'bg-slate-50 text-slate-500 border-slate-200'
-                                  }`}
-                                >
-                                  <span>{isChecked ? '✓' : '+'}</span>
-                                  <span>{loc.name}</span>
-                                </button>
-                              );
-                            })}
-                            <span className={`ml-auto inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${
-                              isOverridden
-                                ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                : taxBadgeInfo.isTextile
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                : 'bg-blue-50 text-blue-700 border-blue-300'
-                            }`}>
-                              {isOverridden ? `Manual ${item.tax_percent}% GST` : taxBadgeInfo.badge}
-                            </span>
-                          </div>
-
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Design</label>
                             <input
@@ -1392,7 +1328,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Rate / Amount (₹)</label>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Rate (₹)</label>
                             <input
                               type="number"
                               inputMode="decimal"
@@ -1404,61 +1340,27 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold"
                             />
                           </div>
-
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">GST %</label>
-                            <select
-                              value={item.tax_percent}
-                              onChange={(e) => updateLineItem(idx, { tax_percent: Number(e.target.value) }, true)}
-                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold"
-                            >
-                              <option value="0">0%</option>
-                              <option value="5">5%</option>
-                              <option value="12">12%</option>
-                              <option value="18">18%</option>
-                              <option value="28">28%</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-                          <span className="text-slate-500">Taxable: ₹{item.taxable_amount.toFixed(2)}</span>
-                          <span className="font-bold text-slate-900">Total: ₹{item.total_price.toFixed(2)}</span>
                         </div>
                       </div>
                     );
                   })}
                 </div>
 
-                {/* Desktop Table Layout */}
+                {/* Desktop Table Layout (only Pic, Design, Size, Qty, Rate) */}
                 <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
                       <tr>
-                        <th className="p-3 w-20">Dress Photo</th>
-                        <th className="p-3 min-w-[200px]">Item Name &amp; Dept</th>
-                        <th className="p-3 w-28 min-w-[110px]">Design</th>
-                        <th className="p-3 w-36 min-w-[140px]">Start &amp; End Size</th>
-                        <th className="p-3 w-20 min-w-[70px]">Qty *</th>
-                        <th className="p-3 w-32 min-w-[110px]">Rate / Amount (₹)</th>
-                        <th className="p-3 w-20 min-w-[70px]">GST %</th>
-                        <th className="p-3 text-right min-w-[80px]">Taxable</th>
-                        <th className="p-3 text-right min-w-[90px]">Total (₹)</th>
-                        <th className="p-3 w-8"></th>
+                        <th className="p-3 w-20">Pic</th>
+                        <th className="p-3 min-w-[160px]">Design</th>
+                        <th className="p-3 w-40 min-w-[150px]">Start &amp; End Size</th>
+                        <th className="p-3 w-24 min-w-[80px]">Qty *</th>
+                        <th className="p-3 w-32 min-w-[110px]">Rate (₹)</th>
+                        <th className="p-3 w-10"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {lineItems.map((item, idx) => {
-                        const taxBadgeInfo = getTaxFlowBadge({
-                          itemName: item.item_name,
-                          category: item.division || autoDivision,
-                          division: item.division || autoDivision,
-                          department: item.department || selectedDepartment,
-                          section: item.section || autoSection,
-                          unitCost: Number(item.unit_price) || 0,
-                          customRules: taxRules
-                        });
-                        const isOverridden = !!customTaxOverrides[idx];
                         const isThisItemUploading = uploadingItemIndex === idx;
 
                         return (
@@ -1530,84 +1432,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               )}
                             </td>
 
-                            {/* Item Name, Department Selector & Branch Destination */}
-                            <td className="p-2 space-y-2">
-                              <input
-                                type="text"
-                                placeholder="e.g. Silk Saree, Cotton Shirt, Kurta..."
-                                value={item.item_name}
-                                onChange={(e) => updateLineItem(idx, { item_name: e.target.value })}
-                                className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-indigo-500"
-                                required
-                              />
-
-                              {/* Per-Item Department Selection */}
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[10px] font-bold text-slate-500">Dept:</span>
-                                <SearchableDepartmentInput
-                                  options={itemDepartmentOptions}
-                                  value={item.department ?? ''}
-                                  onChange={(dept) => handleItemDepartmentChange(idx, dept)}
-                                  placeholder="Select or type dept..."
-                                  compact
-                                />
-                                {(item.division || autoDivision) && (
-                                  <span className="text-[10px] text-slate-400">
-                                    ({item.division || autoDivision} &gt; {item.section || autoSection || 'Main'})
-                                  </span>
-                                )}
-                              </div>
-
-                              {/* Per-Item Destination / Branch Slicer Pills */}
-                              <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                                <span className="text-[10px] font-bold text-slate-500">Branch:</span>
-                                {locations.map(loc => {
-                                  const itemBranchList = (item.location || selectedBranches.join(', ')).split(', ').map(s => s.trim());
-                                  const isChecked = itemBranchList.includes(loc.name);
-                                  return (
-                                    <button
-                                      type="button"
-                                      key={loc.id}
-                                      onClick={() => toggleItemBranch(idx, loc.name)}
-                                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-all flex items-center gap-1 ${
-                                        isChecked
-                                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-2xs'
-                                          : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
-                                      }`}
-                                    >
-                                      <span>{isChecked ? '✓' : '+'}</span>
-                                      <span>{loc.name}</span>
-                                    </button>
-                                  );
-                                })}
-                                {locations.length === 0 && (
-                                  <span className="text-[10px] text-slate-400">Central Warehouse</span>
-                                )}
-                              </div>
-
-                              {/* Statutory Tax Flow Badge */}
-                              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                                {isOverridden ? (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                                    ⚙️ Manual {item.tax_percent}% GST
-                                  </span>
-                                ) : (
-                                  <span
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border shadow-xs transition-colors ${
-                                      taxBadgeInfo.isTextile
-                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                        : taxBadgeInfo.isHighSlab
-                                        ? 'bg-rose-50 text-rose-700 border-rose-300'
-                                        : 'bg-blue-50 text-blue-700 border-blue-300'
-                                    }`}
-                                  >
-                                    🏷️ {taxBadgeInfo.badge}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-
-                            {/* Design (Optional / Not mandatory) */}
+                            {/* Design */}
                             <td className="p-2">
                               <input
                                 type="text"
@@ -1657,7 +1482,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               />
                             </td>
 
-                            {/* Unit Price / Amount (Optional) */}
+                            {/* Rate / Amount */}
                             <td className="p-2">
                               <input
                                 type="number"
@@ -1668,51 +1493,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                 onChange={(e) => updateLineItem(idx, { unit_price: e.target.value === '' ? 0 : Number(e.target.value) })}
                                 className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"
                               />
-                            </td>
-
-                            {/* GST Rate */}
-                            <td className="p-2">
-                              <div className="space-y-0.5">
-                                <select
-                                  value={item.tax_percent}
-                                  onChange={(e) => updateLineItem(idx, { tax_percent: Number(e.target.value) }, true)}
-                                  className={`w-full px-1 py-1.5 bg-white border rounded-lg text-[11px] font-bold ${
-                                    isOverridden ? 'border-amber-400 text-amber-900 bg-amber-50/30' : 'border-slate-200 text-slate-800'
-                                  }`}
-                                >
-                                  <option value="0">0%</option>
-                                  <option value="5">5%</option>
-                                  <option value="12">12%</option>
-                                  <option value="18">18%</option>
-                                  <option value="28">28%</option>
-                                </select>
-                                {isOverridden && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setCustomTaxOverrides(prev => {
-                                        const next = { ...prev };
-                                        delete next[idx];
-                                        return next;
-                                      });
-                                      updateLineItem(idx, {});
-                                    }}
-                                    className="text-[9px] text-indigo-600 hover:underline block"
-                                  >
-                                    Auto
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-
-                            {/* Taxable */}
-                            <td className="p-2 text-right font-medium text-slate-600 pt-3">
-                              ₹{item.taxable_amount.toFixed(2)}
-                            </td>
-
-                            {/* Total Amount */}
-                            <td className="p-2 text-right font-bold text-slate-900 pt-3">
-                              ₹{item.total_price.toFixed(2)}
                             </td>
 
                             {/* Delete line item */}
@@ -1765,8 +1545,56 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                 </div>
 
-                {/* Calculation Summary Box */}
+                {/* Calculation Summary Box (Taxable & GST at the bottom total) */}
                 <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
+                    <span className="text-xs font-bold text-slate-700">GST % (All Items)</span>
+                    <select
+                      value={Object.keys(customTaxOverrides).length > 0 ? String(lineItems[0]?.tax_percent ?? 5) : 'auto'}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === 'auto') {
+                          setCustomTaxOverrides({});
+                          setLineItems((prev) =>
+                            prev.map((item) => {
+                              const rate = calculateTaxRate({
+                                itemName: item.item_name,
+                                category: item.division || autoDivision,
+                                division: item.division || autoDivision,
+                                department: item.department || selectedDepartment,
+                                section: item.section || autoSection,
+                                unitCost: Number(item.unit_price) || 0,
+                                customRules: taxRules,
+                              }).rate;
+                              const taxable = Number(item.quantity_ordered || 0) * Number(item.unit_price || 0);
+                              const taxAmt = taxable * (rate / 100);
+                              return { ...item, tax_percent: rate, taxable_amount: taxable, tax_amount: taxAmt, total_price: taxable + taxAmt };
+                            })
+                          );
+                        } else {
+                          const rate = Number(val);
+                          const overrides: { [idx: number]: boolean } = {};
+                          lineItems.forEach((_, i) => { overrides[i] = true; });
+                          setCustomTaxOverrides(overrides);
+                          setLineItems((prev) =>
+                            prev.map((item) => {
+                              const taxable = Number(item.quantity_ordered || 0) * Number(item.unit_price || 0);
+                              const taxAmt = taxable * (rate / 100);
+                              return { ...item, tax_percent: rate, taxable_amount: taxable, tax_amount: taxAmt, total_price: taxable + taxAmt };
+                            })
+                          );
+                        }
+                      }}
+                      className="px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800"
+                    >
+                      <option value="auto">Auto</option>
+                      <option value="0">0%</option>
+                      <option value="5">5%</option>
+                      <option value="12">12%</option>
+                      <option value="18">18%</option>
+                      <option value="28">28%</option>
+                    </select>
+                  </div>
                   <div className="flex justify-between text-xs text-slate-600">
                     <span>Taxable Subtotal:</span>
                     <span className="font-semibold">₹{calculateSubtotal().toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
