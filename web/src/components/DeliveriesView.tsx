@@ -266,8 +266,47 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <>
+            {/* Mobile Card List (Receive Items directly visible) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {deliveryOrders.map(order => {
+                const expectedDate = new Date(Number(order.expected_delivery_date_millis));
+                const isOverdue = expectedDate.getTime() < Date.now() && order.status !== 'RECEIVED';
+                return (
+                  <div key={order.id} className="p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-indigo-600 text-sm">{order.po_number}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                        order.status === 'RECEIVED'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : order.status === 'PARTIALLY_RECEIVED'
+                          ? 'bg-blue-100 text-blue-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {order.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <div className="text-xs font-semibold text-slate-800">{order.supplier_name}</div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                      <span className={isOverdue ? 'text-rose-600 font-bold' : ''}>
+                        Due: {expectedDate.toLocaleDateString('en-IN')}{isOverdue ? ' (Overdue)' : ''}
+                      </span>
+                      <span className="truncate max-w-[150px]">{order.location}</span>
+                    </div>
+                    <button
+                      onClick={() => openReceivingModal(order)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors"
+                    >
+                      <PackageCheck className="w-4 h-4" /> Receive Items
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase font-bold text-slate-500">
                 <tr>
                   <th className="py-3.5 px-4">PO Number</th>
@@ -349,7 +388,8 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                 })}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
 

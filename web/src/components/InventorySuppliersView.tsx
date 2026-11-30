@@ -161,7 +161,7 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
     <div className="space-y-6">
       {/* Sub Tabs & Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setSubTab('hierarchy')}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${
@@ -185,7 +185,7 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="relative w-64">
+          <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"

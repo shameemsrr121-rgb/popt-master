@@ -779,7 +779,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 space-y-3">
         {/* Status Pills & Reset */}
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 pb-2 border-b border-slate-100">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full md:w-auto pb-1">
+          <div className="flex flex-wrap items-center gap-1.5 w-full md:w-auto">
             {['ALL', 'ISSUED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'DRAFT', 'CANCELLED'].map(status => (
               <button
                 key={status}
@@ -880,8 +880,82 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
             <p className="text-xs text-slate-400 mt-1">Try clearing your filters or create a new order</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <>
+            {/* Mobile Card List (no horizontal scrolling needed for actions) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredOrders.map(order => {
+                const orderDate = new Date(Number(order.order_date_millis)).toLocaleDateString('en-IN');
+                const deliveryDate = new Date(Number(order.expected_delivery_date_millis)).toLocaleDateString('en-IN');
+
+                return (
+                  <div key={order.id} className="p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-indigo-600 text-sm">{order.po_number}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                        order.status === 'ISSUED'
+                          ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                          : order.status === 'PARTIALLY_RECEIVED'
+                          ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                          : order.status === 'RECEIVED'
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}>
+                        {order.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-800 truncate">{order.supplier_name}</span>
+                      <span className="font-extrabold text-slate-900 text-sm shrink-0">
+                        ₹{Number(order.total_amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                      <span>Order: {orderDate}</span>
+                      <span>Delivery: {deliveryDate}</span>
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-100">
+                      <button
+                        onClick={() => handleOpenWhatsAppShare(order)}
+                        title="Send PO on WhatsApp"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 rounded-lg"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </button>
+                      <button
+                        onClick={() => handleQuickDownloadPDF(order)}
+                        title="Download PDF"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 rounded-lg"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>PDF</span>
+                      </button>
+                      <button
+                        onClick={() => setSelectedPOForView(order)}
+                        title="View / Print PO"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 rounded-lg"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>View</span>
+                      </button>
+                      {(currentUser?.is_admin || currentUser?.can_delete_po) && (
+                        <button
+                          onClick={() => handleDeletePO(order.id)}
+                          title="Delete PO"
+                          className="p-1.5 text-rose-500 bg-rose-50 rounded-lg"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase font-bold text-slate-500">
                 <tr>
                   <th className="py-3.5 px-4">PO Number</th>
@@ -971,7 +1045,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 })}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
 
