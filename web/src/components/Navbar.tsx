@@ -15,6 +15,7 @@ import {
   BarChart3
 } from 'lucide-react';
 import { User, CompanyProfile } from '../types';
+import { Capacitor } from '@capacitor/core';
 
 interface NavbarProps {
   currentTab: string;
@@ -49,10 +50,11 @@ export const Navbar: React.FC<NavbarProps> = ({
     }
   }, []);
 
-  // Detect standalone mode (APK webview / PWA) or prior download / dismissal
+  // Detect standalone mode (Capacitor native app / APK webview / PWA) or prior download / dismissal
   const [isInstalled, setIsInstalled] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return (
+      Capacitor.isNativePlatform() ||
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as any).standalone === true ||
       document.referrer.includes('android-app://') ||

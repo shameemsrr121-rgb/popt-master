@@ -35,8 +35,14 @@ const SettingsView = lazy(() =>
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem('popt_user_session');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved =
+        localStorage.getItem('popt_user_session') ||
+        sessionStorage.getItem('popt_user_session');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
   });
 
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
@@ -106,7 +112,11 @@ export function App() {
             const fresh = data as User;
             if (JSON.stringify(fresh) !== JSON.stringify(currentUser)) {
               setCurrentUser(fresh);
-              localStorage.setItem('popt_user_session', JSON.stringify(fresh));
+              if (localStorage.getItem('popt_user_session')) {
+                localStorage.setItem('popt_user_session', JSON.stringify(fresh));
+              } else {
+                sessionStorage.setItem('popt_user_session', JSON.stringify(fresh));
+              }
             }
           }
         });
@@ -156,9 +166,15 @@ export function App() {
     }
   }, [currentUser]);
 
-  const handleLoginSuccess = (user: User) => {
+  const handleLoginSuccess = (user: User, rememberMe = true) => {
     setCurrentUser(user);
-    localStorage.setItem('popt_user_session', JSON.stringify(user));
+    if (rememberMe) {
+      localStorage.setItem('popt_user_session', JSON.stringify(user));
+      sessionStorage.removeItem('popt_user_session');
+    } else {
+      sessionStorage.setItem('popt_user_session', JSON.stringify(user));
+      localStorage.removeItem('popt_user_session');
+    }
   };
 
   const handleLogout = () => {
@@ -174,6 +190,7 @@ export function App() {
     setInventory([]);
     setTaxRules([]);
     localStorage.removeItem('popt_user_session');
+    sessionStorage.removeItem('popt_user_session');
   };
 
   const handleConvertToPO = (plan: PurchasePlan) => {

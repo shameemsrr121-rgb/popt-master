@@ -4,16 +4,37 @@ import { User } from '../types';
 import { supabase, hashPassword } from '../lib/supabase';
 
 interface LoginScreenProps {
-  onLoginSuccess: (user: User) => void;
+  onLoginSuccess: (user: User, rememberMe: boolean) => void;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(() => localStorage.getItem('popt_remembered_username') || '');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(() => !!localStorage.getItem('popt_remembered_username'));
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [loginAttempts, setLoginAttempts] = useState(0);
-  const [lockoutUntil, setLockoutUntil] = useState<number | null>(null);
+  const [loginAttempts, setLoginAttempts] = useState(() => {
+    const saved = sessionStorage.getItem('popt_login_attempts');
+    return saved ? Number(saved) || 0 : 0;
+  });
+  const [lockoutUntil, setLockoutUntil] = useState<number | null>(() => {
+    const saved = sessionStorage.getItem('popt_login_lockout');
+    const ts = saved ? Number(saved) : 0;
+    return ts > Date.now() ? ts : null;
+  });
+
+  const completeLogin = (user: User, sanitizedUser: string) => {
+    setLoginAttempts(0);
+    setLockoutUntil(null);
+    sessionStorage.removeItem('popt_login_attempts');
+    sessionStorage.removeItem('popt_login_lockout');
+    if (rememberMe) {
+      localStorage.setItem('popt_remembered_username', sanitizedUser);
+    } else {
+      localStorage.removeItem('popt_remembered_username');
+    }
+    onLoginSuccess(user, rememberMe);
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,9 +67,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           setIsLoading(false);
           return;
         }
-        setLoginAttempts(0);
-        setLockoutUntil(null);
-        onLoginSuccess(rpcData[0] as User);
+        completeLogin(rpcData[0] as User, sanitizedUser);
         return;
       }
 
@@ -82,15 +101,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           .eq('id', data.id);
       }
 
-      // Reset attempts on successful authentication
-      setLoginAttempts(0);
-      setLockoutUntil(null);
-
       // Sanitize user object to never hold password_hash in memory
       const safeUser = { ...data };
       delete (safeUser as any).password_hash;
 
-      onLoginSuccess(safeUser as User);
+      completeLogin(safeUser as User, sanitizedUser);
     } catch (err: any) {
       setErrorMessage('Login failed. Please check network connectivity.');
     } finally {
@@ -101,8 +116,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const handleFailedAttempt = () => {
     const nextCount = loginAttempts + 1;
     setLoginAttempts(nextCount);
+    sessionStorage.setItem('popt_login_attempts', String(nextCount));
     if (nextCount >= 5) {
-      setLockoutUntil(Date.now() + 30000); // 30-second lockout
+      const until = Date.now() + 30000;
+      setLockoutUntil(until); // 30-second lockout
+      sessionStorage.setItem('popt_login_lockout', String(until));
       setErrorMessage('Too many failed attempts. Account locked for 30 seconds.');
     } else {
       setErrorMessage('Invalid username or password. Please try again.');
@@ -163,11 +181,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password"
+                autoComplete="current-password"
                 className="w-full pl-10 pr-4 py-2.5 bg-slate-900/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 required
               />
             </div>
           </div>
+
+          <label className="flex items-center gap-2.5 cursor-pointer select-none pt-0.5">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className="w-4 h-4 rounded border-slate-600 bg-slate-900 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span className="text-xs font-semibold text-slate-300">Remember Me</span>
+          </label>
 
           <button
             type="submit"

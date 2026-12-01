@@ -1,5 +1,4 @@
 import { PurchaseOrder, Supplier, CompanyProfile } from '../types';
-import { getPurchaseOrderPDFBlob, downloadPurchaseOrderPDF } from './pdfGenerator';
 
 /**
  * Format clean, human-readable WhatsApp message text with order details.
@@ -101,6 +100,7 @@ export async function sharePurchaseOrderOnWhatsApp(
   let pdfFile: File | null = null;
 
   try {
+    const { getPurchaseOrderPDFBlob } = await import('./pdfGenerator');
     const pdfBlob = await getPurchaseOrderPDFBlob(po, supplier, company);
     pdfFile = new File([pdfBlob], pdfFileName, { type: 'application/pdf' });
 
@@ -134,6 +134,7 @@ export async function sharePurchaseOrderOnWhatsApp(
 
   // Fallback: Download PDF for the user to attach, and open WhatsApp without pre-filled text
   try {
+    const { downloadPurchaseOrderPDF } = await import('./pdfGenerator');
     await downloadPurchaseOrderPDF(po, supplier, company);
   } catch (downloadErr) {
     console.error('PDF download error:', downloadErr);
