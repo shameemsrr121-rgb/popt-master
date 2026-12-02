@@ -265,7 +265,8 @@ fun PrintPOShareDialog(
 
             pdfDocument.finishPage(page)
 
-            val pdfFile = File(context.cacheDir, "PO_${po.poNumber}.pdf")
+            val safePoNumber = po.poNumber.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val pdfFile = File(context.cacheDir, "PO_${safePoNumber}.pdf")
             val fos = FileOutputStream(pdfFile)
             pdfDocument.writeTo(fos)
             fos.close()

@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { PurchaseOrder, Supplier, CompanyProfile } from '../types';
@@ -474,7 +477,25 @@ export async function downloadPurchaseOrderPDF(
   const resolvedImages = await Promise.all(imagePromises);
 
   const doc = generatePurchaseOrderPDF(po, supplier, company, resolvedImages);
-  const filename = `${po.po_number || 'purchase_order'}.pdf`;
+  const safePoNumber = (po.po_number || 'purchase_order').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const filename = `${safePoNumber}.pdf`;
+
+  if (Capacitor.isNativePlatform()) {
+    const dataUri = doc.output('datauristring');
+    const base64Data = dataUri.split(',')[1] || '';
+    const writeResult = await Filesystem.writeFile({
+      path: filename,
+      data: base64Data,
+      directory: Directory.Cache
+    });
+    await Share.share({
+      title: `Purchase Order ${po.po_number || ''}`.trim(),
+      files: [writeResult.uri],
+      dialogTitle: 'Save or Share Purchase Order PDF'
+    });
+    return;
+  }
+
   doc.save(filename);
 }
 

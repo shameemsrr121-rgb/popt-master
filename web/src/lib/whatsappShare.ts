@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { PurchaseOrder, Supplier, CompanyProfile } from '../types';
 
 /**
@@ -81,19 +84,66 @@ export function sanitizeWhatsAppPhone(phone?: string): string {
   return clean;
 }
 
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = reader.result;
+      if (typeof result === 'string') {
+        const base64 = result.split(',')[1] || '';
+        resolve(base64);
+      } else {
+        reject(new Error('Failed to convert PDF blob to base64'));
+      }
+    };
+    reader.onerror = () => reject(reader.error || new Error('FileReader error'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 /**
  * Share Purchase Order via WhatsApp:
- * 1. Attempts Web Share API with attached PDF file on supported devices (Mobile Chrome/Safari/Edge).
- * 2. If file sharing is not supported or fails, triggers direct PDF download and opens wa.me link with pre-filled text.
+ * 1. On native Capacitor mobile apps (Android/iOS), writes the PDF to Cache and opens the native Share sheet (WhatsApp, etc.) with the PDF attached.
+ * 2. On mobile browsers, attempts Web Share API with attached PDF file.
+ * 3. Fallback: triggers direct PDF download and opens wa.me link.
  */
 export async function sharePurchaseOrderOnWhatsApp(
   po: PurchaseOrder,
   supplier?: Supplier,
   company?: CompanyProfile | null,
   overridePhone?: string
-): Promise<{ method: 'share_api' | 'wa_link'; success: boolean }> {
+): Promise<{ method: 'capacitor_share' | 'share_api' | 'wa_link'; success: boolean }> {
   const targetPhone = sanitizeWhatsAppPhone(overridePhone || supplier?.phone || '');
-  const pdfFileName = `${po.po_number || 'Purchase_Order'}.pdf`;
+  const safePoNumber = (po.po_number || 'Purchase_Order').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const pdfFileName = `${safePoNumber}.pdf`;
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const { getPurchaseOrderPDFBlob } = await import('./pdfGenerator');
+      const pdfBlob = await getPurchaseOrderPDFBlob(po, supplier, company);
+      const base64Data = await blobToBase64(pdfBlob);
+
+      const writeResult = await Filesystem.writeFile({
+        path: pdfFileName,
+        data: base64Data,
+        directory: Directory.Cache
+      });
+
+      await Share.share({
+        title: `Purchase Order ${po.po_number || ''}`.trim(),
+        text: formatPurchaseOrderWhatsAppMessage(po, supplier, company),
+        files: [writeResult.uri],
+        dialogTitle: 'Send PO PDF on WhatsApp'
+      });
+
+      return { method: 'capacitor_share', success: true };
+    } catch (nativeErr: any) {
+      if (nativeErr?.message?.toLowerCase?.().includes('cancel')) {
+        return { method: 'capacitor_share', success: false };
+      }
+      console.warn('Capacitor native PDF share failed, falling back:', nativeErr);
+    }
+  }
 
   // Check Web Share API with file support
   let canShareFile = false;
