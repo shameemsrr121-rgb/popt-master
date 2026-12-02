@@ -958,7 +958,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       <button
                         onClick={() => handleOpenWhatsAppShare(order)}
                         title="Send PO on WhatsApp"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 rounded-lg"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-green-600 hover:bg-green-700 rounded-lg shadow-sm transition-colors"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         <span>WhatsApp</span>
@@ -966,7 +966,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       <button
                         onClick={() => handleQuickDownloadPDF(order)}
                         title="Download PDF"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 rounded-lg"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg shadow-sm transition-colors"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>PDF</span>
@@ -1052,14 +1052,14 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           <button
                             onClick={() => handleOpenWhatsAppShare(order)}
                             title="Send PO on WhatsApp"
-                            className="p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+                            className="p-1.5 text-white bg-green-600 hover:bg-green-700 rounded-lg shadow-sm transition-colors"
                           >
                             <MessageCircle className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => handleQuickDownloadPDF(order)}
                             title="Download PDF"
-                            className="p-1.5 text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
+                            className="p-1.5 text-white bg-red-600 hover:bg-red-700 rounded-lg shadow-sm transition-colors"
                           >
                             <Download className="w-4 h-4" />
                           </button>
@@ -1829,13 +1829,13 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   onClick={() => handleOpenWhatsAppShare(selectedPOForView)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-semibold shadow-sm transition-colors"
                 >
                   <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                 </button>
                 <button
                   onClick={() => handleQuickDownloadPDF(selectedPOForView)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" /> PDF
                 </button>
