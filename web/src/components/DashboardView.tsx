@@ -65,14 +65,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={onOpenCreatePO}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-sm shadow-indigo-600/30 transition-all hover:scale-[1.02]"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold text-sm shadow-sm transition-all hover:scale-[1.02]"
           >
             <PlusCircle className="w-4 h-4" />
             Create Purchase Order
           </button>
           <button
             onClick={onOpenCreateTrip}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm shadow-sm transition-all hover:scale-[1.02]"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-red-200 hover:bg-red-50 text-red-700 font-semibold text-sm shadow-sm transition-all hover:scale-[1.02]"
           >
             <Calendar className="w-4 h-4" />
             Schedule Sourcing Trip
