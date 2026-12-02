@@ -347,11 +347,17 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [whatsAppModalPO, setWhatsAppModalPO] = useState<PurchaseOrder | null>(null);
   const [whatsAppPhoneInput, setWhatsAppPhoneInput] = useState('');
   const [isSharingWhatsApp, setIsSharingWhatsApp] = useState(false);
+  const [preloadedWhatsAppPdfBlob, setPreloadedWhatsAppPdfBlob] = useState<Blob | null>(null);
 
   const handleOpenWhatsAppShare = (po: PurchaseOrder) => {
     const supp = suppliers.find(s => s.id === po.supplier_id || s.name.toLowerCase() === po.supplier_name.toLowerCase());
     setWhatsAppPhoneInput(supp?.phone || '');
+    setPreloadedWhatsAppPdfBlob(null);
     setWhatsAppModalPO(po);
+    import('../lib/pdfGenerator')
+      .then(({ getPurchaseOrderPDFBlob }) => getPurchaseOrderPDFBlob(po, supp, companyProfile))
+      .then(blob => setPreloadedWhatsAppPdfBlob(blob))
+      .catch(() => {});
   };
 
   const handleConfirmWhatsAppShare = async () => {
@@ -359,8 +365,15 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     setIsSharingWhatsApp(true);
     try {
       const supp = suppliers.find(s => s.id === whatsAppModalPO.supplier_id || s.name.toLowerCase() === whatsAppModalPO.supplier_name.toLowerCase());
-      await sharePurchaseOrderOnWhatsApp(whatsAppModalPO, supp, companyProfile, whatsAppPhoneInput);
+      await sharePurchaseOrderOnWhatsApp(
+        whatsAppModalPO,
+        supp,
+        companyProfile,
+        whatsAppPhoneInput,
+        preloadedWhatsAppPdfBlob
+      );
       setWhatsAppModalPO(null);
+      setPreloadedWhatsAppPdfBlob(null);
     } catch (err) {
       console.error('Error sharing on WhatsApp:', err);
     } finally {

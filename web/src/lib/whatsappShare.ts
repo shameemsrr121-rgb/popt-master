@@ -111,16 +111,17 @@ export async function sharePurchaseOrderOnWhatsApp(
   po: PurchaseOrder,
   supplier?: Supplier,
   company?: CompanyProfile | null,
-  overridePhone?: string
+  overridePhone?: string,
+  preloadedPdfBlob?: Blob | null
 ): Promise<{ method: 'capacitor_share' | 'share_api' | 'wa_link'; success: boolean }> {
   const targetPhone = sanitizeWhatsAppPhone(overridePhone || supplier?.phone || '');
   const safePoNumber = (po.po_number || 'Purchase_Order').replace(/[^a-zA-Z0-9._-]/g, '_');
   const pdfFileName = `${safePoNumber}.pdf`;
+  const messageText = formatPurchaseOrderWhatsAppMessage(po, supplier, company);
 
   if (Capacitor.isNativePlatform()) {
     try {
-      const { getPurchaseOrderPDFBlob } = await import('./pdfGenerator');
-      const pdfBlob = await getPurchaseOrderPDFBlob(po, supplier, company);
+      const pdfBlob = preloadedPdfBlob ?? await (await import('./pdfGenerator')).getPurchaseOrderPDFBlob(po, supplier, company);
       const base64Data = await blobToBase64(pdfBlob);
 
       const writeResult = await Filesystem.writeFile({
@@ -131,7 +132,7 @@ export async function sharePurchaseOrderOnWhatsApp(
 
       await Share.share({
         title: `Purchase Order ${po.po_number || ''}`.trim(),
-        text: formatPurchaseOrderWhatsAppMessage(po, supplier, company),
+        text: messageText,
         files: [writeResult.uri],
         dialogTitle: 'Send PO PDF on WhatsApp'
       });
@@ -145,13 +146,13 @@ export async function sharePurchaseOrderOnWhatsApp(
     }
   }
 
-  // Check Web Share API with file support
+  // Check Web Share API with file support.
+  // Use preloadedPdfBlob when available so navigator.share() runs synchronously within the user gesture.
   let canShareFile = false;
   let pdfFile: File | null = null;
 
   try {
-    const { getPurchaseOrderPDFBlob } = await import('./pdfGenerator');
-    const pdfBlob = await getPurchaseOrderPDFBlob(po, supplier, company);
+    const pdfBlob = preloadedPdfBlob ?? await (await import('./pdfGenerator')).getPurchaseOrderPDFBlob(po, supplier, company);
     pdfFile = new File([pdfBlob], pdfFileName, { type: 'application/pdf' });
 
     if (
@@ -166,7 +167,7 @@ export async function sharePurchaseOrderOnWhatsApp(
     canShareFile = false;
   }
 
-  // Attempt Web Share API if supported (PDF file only, no text)
+  // Attempt Web Share API if supported
   if (canShareFile && pdfFile && navigator.share) {
     try {
       await navigator.share({
@@ -174,7 +175,6 @@ export async function sharePurchaseOrderOnWhatsApp(
       });
       return { method: 'share_api', success: true };
     } catch (shareError: any) {
-      // User cancelled share dialog or it failed
       if (shareError.name === 'AbortError') {
         return { method: 'share_api', success: false };
       }
@@ -182,7 +182,7 @@ export async function sharePurchaseOrderOnWhatsApp(
     }
   }
 
-  // Fallback: Download PDF for the user to attach, and open WhatsApp without pre-filled text
+  // Fallback: Download PDF for the user to attach, and open a valid WhatsApp link with pre-filled summary
   try {
     const { downloadPurchaseOrderPDF } = await import('./pdfGenerator');
     await downloadPurchaseOrderPDF(po, supplier, company);
@@ -190,7 +190,10 @@ export async function sharePurchaseOrderOnWhatsApp(
     console.error('PDF download error:', downloadErr);
   }
 
-  const whatsappUrl = targetPhone ? `https://wa.me/${targetPhone}` : 'https://wa.me/';
+  const encodedText = encodeURIComponent(messageText);
+  const whatsappUrl = targetPhone
+    ? `https://wa.me/${targetPhone}?text=${encodedText}`
+    : `https://wa.me/?text=${encodedText}`;
   window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
   return { method: 'wa_link', success: true };
 }

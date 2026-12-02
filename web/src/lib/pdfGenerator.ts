@@ -14,7 +14,10 @@ export async function loadImageAsBase64(url?: string | null): Promise<string | n
   if (cleanUrl.startsWith('data:image/')) return cleanUrl;
 
   try {
-    const res = await fetch(cleanUrl, { mode: 'cors' });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3000);
+    const res = await fetch(cleanUrl, { mode: 'cors', signal: controller.signal });
+    clearTimeout(timeoutId);
     if (!res.ok) return null;
     const blob = await res.blob();
     return new Promise((resolve) => {
