@@ -1,31 +1,23 @@
 import React from 'react';
 import { 
   FileText, 
-  Calendar, 
   Truck, 
   IndianRupee, 
   PlusCircle, 
-  ArrowUpRight, 
-  Clock, 
-  CheckCircle2, 
-  AlertTriangle 
+  ArrowUpRight
 } from 'lucide-react';
-import { PurchaseOrder, PurchasePlan } from '../types';
+import { PurchaseOrder } from '../types';
 
 interface DashboardViewProps {
   orders: PurchaseOrder[];
-  plans: PurchasePlan[];
   onOpenCreatePO: () => void;
-  onOpenCreateTrip: () => void;
   onNavigateToTab: (tab: string) => void;
   onViewPO: (po: PurchaseOrder) => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   orders,
-  plans,
   onOpenCreatePO,
-  onOpenCreateTrip,
   onNavigateToTab,
   onViewPO
 }) => {
@@ -35,7 +27,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const openOrders = orders.filter(o => o.status === 'ISSUED' || o.status === 'PARTIALLY_RECEIVED');
   const pendingDeliveries = orders.filter(o => o.status === 'ISSUED' || o.status === 'PARTIALLY_RECEIVED');
-  const upcomingPlans = plans.filter(p => p.status === 'PLANNED' || p.status === 'IN_PROGRESS');
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -59,7 +50,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Executive Procurement Dashboard</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Real-time overview of purchase orders, sourcing trips, and warehouse deliveries
+            Real-time overview of purchase orders and warehouse deliveries
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -70,18 +61,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <PlusCircle className="w-4 h-4" />
             Create Purchase Order
           </button>
-          <button
-            onClick={onOpenCreateTrip}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-red-200 hover:bg-red-50 text-red-700 font-semibold text-sm shadow-sm transition-all hover:scale-[1.02]"
-          >
-            <Calendar className="w-4 h-4" />
-            Schedule Sourcing Trip
-          </button>
         </div>
       </div>
 
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Total Spend */}
         <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 relative overflow-hidden">
           <div className="flex items-center justify-between">
@@ -101,14 +85,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Open Orders */}
-        <div 
+        <button
+          type="button"
           onClick={() => onNavigateToTab('orders')}
-          className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 relative overflow-hidden cursor-pointer hover:border-indigo-300 transition-all group"
+          className="text-left w-full bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 relative overflow-hidden cursor-pointer hover:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all group"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Orders</span>
             <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <FileText className="w-5 h-5" />
+              <FileText className="w-5 h-5" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-3">
@@ -119,17 +104,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Issued or awaiting full delivery
             </p>
           </div>
-        </div>
+        </button>
 
         {/* Pending Deliveries */}
-        <div 
+        <button
+          type="button"
           onClick={() => onNavigateToTab('deliveries')}
-          className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 relative overflow-hidden cursor-pointer hover:border-indigo-300 transition-all group"
+          className="text-left w-full bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 relative overflow-hidden cursor-pointer hover:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all group"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Pending Deliveries</span>
             <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Truck className="w-5 h-5" />
+              <Truck className="w-5 h-5" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-3">
@@ -140,172 +126,77 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Shipments to be received in warehouse
             </p>
           </div>
-        </div>
+        </button>
 
-        {/* Upcoming Sourcing Trips */}
-        <div 
-          onClick={() => onNavigateToTab('planner')}
-          className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 relative overflow-hidden cursor-pointer hover:border-indigo-300 transition-all group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Sourcing Trips</span>
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center">
-              <Calendar className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-extrabold text-slate-900 group-hover:text-indigo-600 transition-colors">
-              {upcomingPlans.length}
-            </div>
-            <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-              Active sourcing schedules
-            </p>
-          </div>
-        </div>
       </div>
 
-      {/* Main Content Split: Recent Orders & Upcoming Trips */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column (2 Cols): Recent Purchase Orders */}
-        <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">Recent Purchase Orders</h2>
-              <p className="text-xs text-slate-500">Latest orders submitted via Web or Mobile App</p>
-            </div>
+      {/* Recent Purchase Orders (Full Width) */}
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 sm:p-6">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Recent Purchase Orders</h2>
+            <p className="text-xs text-slate-500">Latest orders submitted via Web or Mobile App</p>
+          </div>
+          <button
+            onClick={() => onNavigateToTab('orders')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+          >
+            View all orders <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {orders.length === 0 ? (
+          <div className="py-12 text-center text-slate-400">
+            <FileText className="w-10 h-10 mx-auto text-slate-300 mb-2" />
+            <p className="text-sm font-medium">No purchase orders found</p>
             <button
-              onClick={() => onNavigateToTab('orders')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+              onClick={onOpenCreatePO}
+              className="mt-3 text-xs text-indigo-600 font-semibold hover:underline"
             >
-              View all orders <ArrowUpRight className="w-3.5 h-3.5" />
+              Create your first PO
             </button>
           </div>
-
-          {orders.length === 0 ? (
-            <div className="py-12 text-center text-slate-400">
-              <FileText className="w-10 h-10 mx-auto text-slate-300 mb-2" />
-              <p className="text-sm font-medium">No purchase orders found</p>
-              <button
-                onClick={onOpenCreatePO}
-                className="mt-3 text-xs text-indigo-600 font-semibold hover:underline"
-              >
-                Create your first PO
-              </button>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-100 text-xs uppercase font-bold text-slate-400">
-                    <th className="pb-3 font-semibold">PO Number</th>
-                    <th className="pb-3 font-semibold">Supplier</th>
-                    <th className="pb-3 font-semibold">Status</th>
-                    <th className="pb-3 font-semibold text-right">Amount</th>
-                    <th className="pb-3 font-semibold text-right">Action</th>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm whitespace-nowrap">
+              <thead>
+                <tr className="border-b border-slate-100 text-xs uppercase font-bold text-slate-400">
+                  <th className="pb-3 pr-4 font-semibold">PO Number</th>
+                  <th className="pb-3 pr-4 font-semibold">Supplier</th>
+                  <th className="pb-3 pr-4 font-semibold">Status</th>
+                  <th className="pb-3 pr-4 font-semibold text-right">Amount</th>
+                  <th className="pb-3 font-semibold text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {orders.slice(0, 8).map((order) => (
+                  <tr key={order.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="py-3 pr-4 font-semibold text-indigo-600">
+                      {order.po_number}
+                    </td>
+                    <td className="py-3 pr-4 text-slate-700 font-medium">
+                      {order.supplier_name}
+                    </td>
+                    <td className="py-3 pr-4">
+                      {getStatusBadge(order.status)}
+                    </td>
+                    <td className="py-3 pr-4 text-right font-bold text-slate-900">
+                      ₹{Number(order.total_amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                    </td>
+                    <td className="py-3 text-right">
+                      <button
+                        onClick={() => onViewPO(order)}
+                        className="px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                      >
+                        Details
+                      </button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {orders.slice(0, 6).map((order) => (
-                    <tr key={order.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3 font-semibold text-indigo-600">
-                        {order.po_number}
-                      </td>
-                      <td className="py-3 text-slate-700 font-medium">
-                        {order.supplier_name}
-                      </td>
-                      <td className="py-3">
-                        {getStatusBadge(order.status)}
-                      </td>
-                      <td className="py-3 text-right font-bold text-slate-900">
-                        ₹{Number(order.total_amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                      </td>
-                      <td className="py-3 text-right">
-                        <button
-                          onClick={() => onViewPO(order)}
-                          className="px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
-                        >
-                          Details
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* Right Column (1 Col): Sourcing Trip Planner Feed */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">Sourcing Trips</h2>
-              <p className="text-xs text-slate-500">Upcoming buyer schedules</p>
-            </div>
-            <button
-              onClick={() => onNavigateToTab('planner')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
-            >
-              Calendar <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+                ))}
+              </tbody>
+            </table>
           </div>
-
-          {upcomingPlans.length === 0 ? (
-            <div className="py-10 text-center text-slate-400">
-              <Calendar className="w-10 h-10 mx-auto text-slate-300 mb-2" />
-              <p className="text-sm font-medium">No trips scheduled</p>
-              <button
-                onClick={onOpenCreateTrip}
-                className="mt-3 text-xs text-indigo-600 font-semibold hover:underline"
-              >
-                Schedule Sourcing Trip
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {upcomingPlans.slice(0, 5).map((plan) => {
-                const dateStr = new Date(Number(plan.planned_date_millis)).toLocaleDateString('en-IN', {
-                  day: 'numeric',
-                  month: 'short'
-                });
-                return (
-                  <div 
-                    key={plan.id}
-                    className="p-3.5 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-white hover:border-indigo-200 transition-all"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-900 text-sm truncate max-w-[170px]">
-                        {plan.title}
-                      </span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        plan.priority === 'HIGH' 
-                          ? 'bg-rose-100 text-rose-700' 
-                          : plan.priority === 'LOW' 
-                          ? 'bg-slate-200 text-slate-700'
-                          : 'bg-amber-100 text-amber-700'
-                      }`}>
-                        {plan.priority}
-                      </span>
-                    </div>
-
-                    <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-slate-400" />
-                        {dateStr}
-                        {plan.location && ` • ${plan.location}`}
-                      </span>
-                      {plan.estimated_budget > 0 && (
-                        <span className="font-semibold text-slate-700">
-                          ₹{Number(plan.estimated_budget).toLocaleString('en-IN')}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );

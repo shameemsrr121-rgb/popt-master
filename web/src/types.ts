@@ -135,24 +135,6 @@ export interface PurchaseOrder {
   items?: PurchaseOrderItem[];
 }
 
-export interface PurchasePlan {
-  id: number;
-  title: string;
-  planned_date_millis: number;
-  to_date_millis: number;
-  location: string;
-  notes: string;
-  estimated_budget: number;
-  category_or_supplier: string;
-  priority: 'HIGH' | 'MEDIUM' | 'LOW';
-  status: 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CONVERTED_TO_PO';
-  reminder_days_before: number;
-  converted_po_id?: number | null;
-  photo_uri?: string | null;
-  created_by: string;
-  created_at?: string;
-}
-
 export interface TaxRule {
   id?: number;
   category_name: string;

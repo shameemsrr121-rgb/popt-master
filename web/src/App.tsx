@@ -7,7 +7,6 @@ import {
   Location, 
   InventoryItem, 
   PurchaseOrder, 
-  PurchasePlan,
   TaxRule
 } from './types';
 import { Navbar } from './components/Navbar';
@@ -16,9 +15,6 @@ import { LoginScreen } from './components/LoginScreen';
 
 const PurchaseOrdersView = lazy(() =>
   import('./components/PurchaseOrdersView').then((m) => ({ default: m.PurchaseOrdersView }))
-);
-const TripPlannerView = lazy(() =>
-  import('./components/TripPlannerView').then((m) => ({ default: m.TripPlannerView }))
 );
 const DeliveriesView = lazy(() =>
   import('./components/DeliveriesView').then((m) => ({ default: m.DeliveriesView }))
@@ -48,7 +44,6 @@ export function App() {
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [companyProfile, setCompanyProfile] = useState<CompanyProfile | null>(null);
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
-  const [plans, setPlans] = useState<PurchasePlan[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
@@ -57,7 +52,6 @@ export function App() {
 
   // Modal / Deep navigation states
   const [isCreatePOOpen, setIsCreatePOOpen] = useState(false);
-  const [isCreateTripOpen, setIsCreateTripOpen] = useState(false);
   const [selectedPOForView, setSelectedPOForView] = useState<PurchaseOrder | null>(null);
 
   // Fetch all initial data
@@ -66,7 +60,6 @@ export function App() {
       const [
         { data: profileData },
         { data: ordersData },
-        { data: plansData },
         { data: suppliersData },
         { data: locationsData },
         { data: inventoryData },
@@ -74,7 +67,6 @@ export function App() {
       ] = await Promise.all([
         supabase.from('company_profile').select('*').single(),
         supabase.from('purchase_orders').select('*, items:po_items(*)').order('id', { ascending: false }),
-        supabase.from('purchase_plans').select('*').order('id', { ascending: false }),
         supabase.from('suppliers').select('*').order('name'),
         supabase.from('locations').select('*').order('name'),
         supabase.from('inventory').select('*').order('name'),
@@ -83,7 +75,6 @@ export function App() {
 
       if (profileData) setCompanyProfile(profileData);
       if (ordersData) setOrders(ordersData);
-      if (plansData) setPlans(plansData);
       if (suppliersData) setSuppliers(suppliersData);
       if (locationsData) setLocations(locationsData);
       if (inventoryData) setInventory(inventoryData);
@@ -142,11 +133,6 @@ export function App() {
         )
         .on(
           'postgres_changes',
-          { event: '*', schema: 'public', table: 'purchase_plans' },
-          scheduleRefresh
-        )
-        .on(
-          'postgres_changes',
           { event: '*', schema: 'public', table: 'inventory' },
           scheduleRefresh
         )
@@ -181,10 +167,8 @@ export function App() {
     setCurrentUser(null);
     setCurrentTab('dashboard');
     setIsCreatePOOpen(false);
-    setIsCreateTripOpen(false);
     setSelectedPOForView(null);
     setOrders([]);
-    setPlans([]);
     setSuppliers([]);
     setLocations([]);
     setInventory([]);
@@ -193,17 +177,11 @@ export function App() {
     sessionStorage.removeItem('popt_user_session');
   };
 
-  const handleConvertToPO = (plan: PurchasePlan) => {
-    setCurrentTab('orders');
-    setIsCreatePOOpen(true);
-  };
-
   // Tab permission guard — redirect to dashboard if user lacks access
   const isAdmin = currentUser?.is_admin === true;
   const tabPermissions: Record<string, boolean> = {
     dashboard: true,
     orders: isAdmin || !!currentUser?.show_procurement,
-    planner: true,
     deliveries: isAdmin || !!currentUser?.show_procurement,
     inventory: isAdmin || !!currentUser?.show_inventory,
     reports: isAdmin || !!currentUser?.show_report,
@@ -235,18 +213,13 @@ export function App() {
         pendingDeliveriesCount={pendingDeliveriesCount}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6 overflow-x-hidden">
+      <main className="flex-1 w-full max-w-[1920px] mx-auto px-3 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 py-5 sm:py-6 overflow-x-hidden">
         {currentTab === 'dashboard' && (
           <DashboardView
             orders={orders}
-            plans={plans}
             onOpenCreatePO={() => {
               setCurrentTab('orders');
               setIsCreatePOOpen(true);
-            }}
-            onOpenCreateTrip={() => {
-              setCurrentTab('planner');
-              setIsCreateTripOpen(true);
             }}
             onNavigateToTab={(tab) => setCurrentTab(tab)}
             onViewPO={(po) => {
@@ -277,18 +250,6 @@ export function App() {
             setSelectedPOForView={setSelectedPOForView}
             isCreateOpen={isCreatePOOpen}
             setIsCreateOpen={setIsCreatePOOpen}
-          />
-        )}
-
-        {currentTab === 'planner' && (
-          <TripPlannerView
-            plans={plans}
-            suppliers={suppliers}
-            currentUser={currentUser}
-            onRefresh={fetchData}
-            onConvertToPO={handleConvertToPO}
-            isCreateOpen={isCreateTripOpen}
-            setIsCreateOpen={setIsCreateTripOpen}
           />
         )}
 

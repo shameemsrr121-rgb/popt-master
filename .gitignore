@@ -24,3 +24,5 @@ dist/
 .vercel/
 *.log
 hs_err_pid*.log
+web/public/*.apk
+backups/

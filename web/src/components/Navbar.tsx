@@ -2,9 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   LayoutDashboard, 
   FileText, 
-  Calendar, 
   Truck, 
-  Package, 
   FolderTree,
   Settings, 
   LogOut, 
@@ -110,7 +108,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       badge: openPOCount,
       visible: isAdmin || currentUser?.show_procurement === true,
     },
-    { id: 'planner', label: 'Trip Planner', icon: Calendar, visible: true },
     {
       id: 'deliveries',
       label: 'Deliveries',
@@ -146,7 +143,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="bg-white/95 text-slate-900 sticky top-0 z-40 shadow-sm border-b border-slate-200 w-full max-w-full overflow-hidden">
       {/* Top Banner Bar */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+      <div className="w-full max-w-[1920px] mx-auto px-3 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
         <div className="flex items-center justify-between h-16 gap-2">
           {/* Logo & Company Name */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
@@ -190,7 +187,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               ) : (
                 <div className="flex items-center rounded-lg bg-green-50 border border-green-200 shadow-sm overflow-hidden group">
                   <a
-                    href="/POPT-Master.apk"
+                    href={import.meta.env.VITE_APK_DOWNLOAD_URL || '/POPT-Master.apk'}
                     download="POPT-Master.apk"
                     onClick={() => {
                       localStorage.setItem('popt_installed', 'true');
@@ -234,20 +231,25 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             <button
+              type="button"
               onClick={onLogout}
               title="Log Out"
-              className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors"
+              aria-label="Log Out"
+              className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 transition-colors"
             >
-              <LogOut className="w-4 h-4 sm:w-5 sm:h-5" />
+              <LogOut className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
             </button>
 
             {/* Mobile Hamburger Menu Toggle */}
             <button
+              type="button"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors md:hidden"
+              className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors md:hidden"
               title="Toggle Menu"
+              aria-label="Toggle navigation menu"
+              aria-expanded={isMobileMenuOpen}
             >
-              {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              {isMobileMenuOpen ? <X className="w-5 h-5" aria-hidden="true" /> : <Menu className="w-5 h-5" aria-hidden="true" />}
             </button>
           </div>
         </div>
@@ -255,9 +257,10 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Navigation Tabs Bar (Desktop and Horizontal Scroll on Mobile with no-scrollbar) */}
       <div className="bg-slate-50/95 border-t border-slate-200 backdrop-blur-sm w-full">
-        <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8">
+        <div className="w-full max-w-[1920px] mx-auto px-2 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
           <nav
             ref={tabsNavRef}
+            aria-label="Primary navigation"
             className="flex space-x-1 sm:space-x-2 overflow-x-auto py-2 no-scrollbar scroll-smooth"
           >
             {navItems.map((item) => {
@@ -268,15 +271,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               return (
                 <button
                   key={item.id}
+                  type="button"
                   data-active={isActive ? 'true' : 'false'}
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleTabSelect(item.id)}
-                  className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 ${
+                  className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                     isActive
                       ? 'bg-white text-red-600 border border-red-200 shadow-sm font-semibold'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-white/80 border border-transparent'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isActive ? 'text-red-600' : 'text-slate-500'}`} />
+                  <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isActive ? 'text-red-600' : 'text-slate-500'}`} aria-hidden="true" />
                   <span>{item.label}</span>
                   {item.badge !== undefined && item.badge > 0 && (
                     <span className={`px-1.5 py-0.2 sm:py-0.5 text-[10px] sm:text-xs font-bold rounded-full ${

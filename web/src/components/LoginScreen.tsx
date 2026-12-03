@@ -139,7 +139,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             P
           </div>
           <h1 className="text-2xl font-black text-white tracking-tight">POPT Master</h1>
-          <p className="text-xs text-slate-400 mt-1">Purchase Order Master, Sourcing Planner & Receiving</p>
+          <p className="text-xs text-slate-400 mt-1">Purchase Order Master, Inventory &amp; Receiving</p>
         </div>
 
         {errorMessage && (

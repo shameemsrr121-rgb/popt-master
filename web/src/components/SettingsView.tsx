@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { CompanyProfile, User, Location, TaxRule } from '../types';
 import { supabase, hashPassword } from '../lib/supabase';
+import { exportCompressedDatabaseBackup } from '../lib/backup';
 import { Capacitor } from '@capacitor/core';
 
 interface SettingsViewProps {
@@ -33,6 +34,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRefresh
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'profile' | 'users' | 'locations' | 'taxes'>('profile');
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [usersList, setUsersList] = useState<User[]>([]);
   const [locationsList, setLocationsList] = useState<Location[]>([]);
   const [isLoadingLocations, setIsLoadingLocations] = useState(false);
@@ -452,41 +455,69 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Connected
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">Real-time sync enabled across web portal and mobile app</p>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {backupMessage || 'Real-time sync enabled across web portal and mobile app'}
+            </p>
           </div>
         </div>
-        {typeof window !== 'undefined' &&
-          !Capacitor.isNativePlatform() &&
-          !window.matchMedia('(display-mode: standalone)').matches &&
-          (window.navigator as any).standalone !== true && (
-            <div className="flex items-center gap-3">
-              {/iphone|ipad|ipod/i.test(window.navigator.userAgent) ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    alert(
-                      'To install POPT on iPhone/iPad:\n1. Tap the Safari Share icon (square with arrow pointing up).\n2. Scroll down and tap "Add to Home Screen", then tap "Add".'
-                    )
-                  }
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600/30 text-sky-200 hover:text-white hover:bg-sky-600 transition-all border border-sky-500/40"
-                  title="Install on iPhone / iPad"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Install on iPhone</span>
-                </button>
-              ) : (
-                <a
-                  href="/POPT-Master.apk"
-                  download="POPT-Master.apk"
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-indigo-300 hover:text-white hover:bg-indigo-600 transition-all border border-slate-700"
-                  title="Download Android APK"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Android APK</span>
-                </a>
-              )}
-            </div>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={isExportingBackup}
+            onClick={async () => {
+              setIsExportingBackup(true);
+              setBackupMessage(null);
+              try {
+                const res = await exportCompressedDatabaseBackup();
+                const ratio = res.rawBytes > 0 ? Math.round((1 - res.finalBytes / res.rawBytes) * 100) : 0;
+                const kb = Math.max(1, Math.round(res.finalBytes / 1024));
+                setBackupMessage(`Backup saved: ${res.filename} (${kb} KB${res.compressed ? `, ${ratio}% smaller` : ''})`);
+              } catch (err: any) {
+                setBackupMessage(`Backup failed: ${err?.message || 'Unknown error'}`);
+              } finally {
+                setIsExportingBackup(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600/20 text-emerald-300 hover:text-white hover:bg-emerald-600 disabled:opacity-50 transition-all border border-emerald-500/30"
+            title="Download gzip-compressed database backup"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{isExportingBackup ? 'Compressing...' : 'Compressed Backup (.gz)'}</span>
+          </button>
+
+          {typeof window !== 'undefined' &&
+            !Capacitor.isNativePlatform() &&
+            !window.matchMedia('(display-mode: standalone)').matches &&
+            (window.navigator as any).standalone !== true && (
+              <div className="flex items-center gap-3">
+                {/iphone|ipad|ipod/i.test(window.navigator.userAgent) ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      alert(
+                        'To install POPT on iPhone/iPad:\n1. Tap the Safari Share icon (square with arrow pointing up).\n2. Scroll down and tap "Add to Home Screen", then tap "Add".'
+                      )
+                    }
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600/30 text-sky-200 hover:text-white hover:bg-sky-600 transition-all border border-sky-500/40"
+                    title="Install on iPhone / iPad"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Install on iPhone</span>
+                  </button>
+                ) : (
+                  <a
+                    href={import.meta.env.VITE_APK_DOWNLOAD_URL || '/POPT-Master.apk'}
+                    download="POPT-Master.apk"
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-indigo-300 hover:text-white hover:bg-indigo-600 transition-all border border-slate-700"
+                    title="Download Android APK"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Android APK</span>
+                  </a>
+                )}
+              </div>
+            )}
+        </div>
       </div>
 
       {/* Subtab: Company Profile */}
