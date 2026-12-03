@@ -165,15 +165,28 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Unified Install App Button (Role-gated, single entry point) */}
             {canInstallApp && (
               isIOS ? (
-                <button
-                  type="button"
-                  onClick={() => setShowIOSInstallGuide(true)}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-600 hover:text-white transition-all shadow-sm"
-                  title="Install on iPhone / iPad"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Install on iPhone</span>
-                </button>
+                import.meta.env.VITE_IOS_DOWNLOAD_URL ? (
+                  <a
+                    href={import.meta.env.VITE_IOS_DOWNLOAD_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-700 hover:bg-sky-600 hover:text-white transition-all shadow-sm"
+                    title="Download / Install iOS App"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Download iOS</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowIOSInstallGuide(true)}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-600 hover:text-white transition-all shadow-sm"
+                    title="Install on iPhone / iPad"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Install on iPhone</span>
+                  </button>
+                )
               ) : isInstallable ? (
                 <button
                   type="button"

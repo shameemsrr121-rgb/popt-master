@@ -489,31 +489,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             !Capacitor.isNativePlatform() &&
             !window.matchMedia('(display-mode: standalone)').matches &&
             (window.navigator as any).standalone !== true && (
-              <div className="flex items-center gap-3">
-                {/iphone|ipad|ipod/i.test(window.navigator.userAgent) ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={import.meta.env.VITE_APK_DOWNLOAD_URL || '/POPT-Master.apk'}
+                  download="POPT-Master.apk"
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-indigo-300 hover:text-white hover:bg-indigo-600 transition-all border border-slate-700"
+                  title="Download Android APK"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Download Android APK</span>
+                </a>
+
+                {import.meta.env.VITE_IOS_DOWNLOAD_URL ? (
+                  <a
+                    href={import.meta.env.VITE_IOS_DOWNLOAD_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600/30 text-sky-200 hover:text-white hover:bg-sky-600 transition-all border border-sky-500/40"
+                    title="Download iOS App (iPhone / iPad)"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Download iOS App</span>
+                  </a>
+                ) : (
                   <button
                     type="button"
                     onClick={() =>
                       alert(
-                        'To install POPT on iPhone/iPad:\n1. Tap the Safari Share icon (square with arrow pointing up).\n2. Scroll down and tap "Add to Home Screen", then tap "Add".'
+                        'Install POPT on iPhone / iPad (iOS):\n\n1. Open https://popt-master.vercel.app in Safari on your iPhone or iPad.\n2. Tap the Share icon (square with arrow pointing up).\n3. Scroll down and tap "Add to Home Screen", then tap "Add".\n\nNote: Apple blocks direct .ipa sideloading from websites. To distribute a native .ipa via TestFlight or App Store, open web/ios in Xcode on a Mac and set VITE_IOS_DOWNLOAD_URL.'
                       )
                     }
                     className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600/30 text-sky-200 hover:text-white hover:bg-sky-600 transition-all border border-sky-500/40"
-                    title="Install on iPhone / iPad"
+                    title="Install iOS App on iPhone / iPad"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Install on iPhone</span>
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>iOS App (iPhone / iPad)</span>
                   </button>
-                ) : (
-                  <a
-                    href={import.meta.env.VITE_APK_DOWNLOAD_URL || '/POPT-Master.apk'}
-                    download="POPT-Master.apk"
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-indigo-300 hover:text-white hover:bg-indigo-600 transition-all border border-slate-700"
-                    title="Download Android APK"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download Android APK</span>
-                  </a>
                 )}
               </div>
             )}
