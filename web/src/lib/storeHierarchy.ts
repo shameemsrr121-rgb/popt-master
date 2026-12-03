@@ -20,6 +20,7 @@ function cleanLegacySeeds(items: StoreHierarchyItem[]): StoreHierarchyItem[] {
     const div = (item.division || '').trim().toLowerCase();
     const sec = (item.section || '').trim().toLowerCase();
     const dept = (item.department || '').trim().toLowerCase();
+    if (!dept || dept === 'general') return false;
     // Also remove default seeds if they match the old hardcoded list
     const legacySeedCombos = [
       'men|formals|shirts',
@@ -102,6 +103,7 @@ export async function getStoreHierarchy(): Promise<StoreHierarchyItem[]> {
           const div = String(inv.division).trim();
           const sec = String(inv.section).trim();
           const dept = String(inv.department).trim();
+          if (dept.toLowerCase() === 'general') continue;
           const key = `${div.toLowerCase()}|${sec.toLowerCase()}|${dept.toLowerCase()}`;
 
           if (!existingKeys.has(key)) {

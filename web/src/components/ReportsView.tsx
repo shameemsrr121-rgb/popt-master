@@ -25,7 +25,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
   // Extract unique filter options for Report slicers
   const poSupplierOptions = Array.from(new Set(orders.map(o => o.supplier_name).filter(Boolean))).sort();
   const poDepartmentOptions = Array.from(new Set(
-    orders.flatMap(o => (o.items || []).map(i => i.department).concat([o.department || ''])).filter(Boolean)
+    orders
+      .flatMap(o => (o.items || []).map(i => i.department).concat([o.department || '']))
+      .filter((d): d is string => Boolean(d) && (d ?? '').trim().toLowerCase() !== 'general')
   )).sort();
 
   // Filtered orders with Slicers

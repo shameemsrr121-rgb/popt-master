@@ -103,14 +103,21 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         new Set(
           hierarchyList
             .map((h) => h.department)
-            .concat(inventory.map((i) => i.department).filter(Boolean))
+            .filter((d) => Boolean(d) && d.trim().toLowerCase() !== 'general')
         )
       ),
-    [hierarchyList, inventory]
+    [hierarchyList]
   );
 
   const itemDepartmentOptions = useMemo(
-    () => Array.from(new Set(hierarchyList.map((h) => h.department).filter(Boolean))),
+    () =>
+      Array.from(
+        new Set(
+          hierarchyList
+            .map((h) => h.department)
+            .filter((d) => Boolean(d) && d.trim().toLowerCase() !== 'general')
+        )
+      ),
     [hierarchyList]
   );
   
@@ -225,7 +232,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         match = {
           department: invMatch.department,
           division: invMatch.division || 'Readymade',
-          section: invMatch.section || 'General',
+          section: invMatch.section || '',
           type: invMatch.type || (invMatch.category === 'Textile' ? 'Textile' : 'Readymade')
         };
       }
@@ -268,7 +275,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       // If user typed a brand new department not in hierarchy yet
       if (deptName) {
         setAutoDivision('Readymade');
-        setAutoSection('General');
+        setAutoSection('');
         setAutoTaxType('Readymade');
       }
     }
@@ -759,7 +766,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   // Extract unique filter options for PO list
   const poSupplierOptions = Array.from(new Set(orders.map(o => o.supplier_name).filter(Boolean))).sort();
   const poDepartmentOptions = Array.from(new Set(
-    orders.flatMap(o => (o.items || []).map(i => i.department).concat([o.department || ''])).filter(Boolean)
+    orders
+      .flatMap(o => (o.items || []).map(i => i.department).concat([o.department || '']))
+      .filter((d): d is string => Boolean(d) && (d ?? '').trim().toLowerCase() !== 'general')
   )).sort();
 
   // Filtered orders with Slicers
