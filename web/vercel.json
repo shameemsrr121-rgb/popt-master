@@ -1,11 +1,14 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "rewrites": [
+  "redirects": [
     {
       "source": "/POPT-Master.apk",
-      "destination": "/POPT-Master.apk"
-    },
+      "destination": "https://github.com/shameemsrr121-rgb/popt-master/raw/main/POPT-Master.apk",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
     {
       "source": "/(.*)",
       "destination": "/index.html"
