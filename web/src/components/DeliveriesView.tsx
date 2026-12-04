@@ -333,10 +333,10 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
 
                   return (
                     <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3.5 px-4 font-bold text-indigo-600">
+                      <td className="py-3.5 px-4 font-bold text-indigo-600 whitespace-nowrap">
                         {order.po_number}
                       </td>
-                      <td className="py-3.5 px-4 text-xs font-semibold text-slate-700">
+                      <td className="py-3.5 px-4 text-xs font-semibold text-slate-700 whitespace-nowrap">
                         {createdDate}
                       </td>
                       <td className="py-3.5 px-4 font-medium text-slate-800">
@@ -346,16 +346,16 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                         <div className="flex items-center gap-1 flex-wrap">
                           {orderDepts.length > 0 ? (
                             orderDepts.map(d => (
-                              <span key={d} className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium text-[11px] border border-slate-200">
+                              <span key={d} className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium text-[11px] border border-slate-200 whitespace-nowrap">
                                 {d}
                               </span>
                             ))
                           ) : (
-                            <span className="text-slate-400 italic text-[11px]">General</span>
+                            <span className="text-slate-400 text-[11px]">—</span>
                           )}
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-xs">
+                      <td className="py-3.5 px-4 text-xs whitespace-nowrap">
                         <span className={isOverdue ? 'text-rose-600 font-bold' : 'text-slate-600'}>
                           {expectedDate.toLocaleDateString('en-IN')}
                           {isOverdue && ' (Overdue)'}
@@ -364,7 +364,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                       <td className="py-3.5 px-4 text-slate-600 text-xs font-medium">
                         {order.location}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
                           order.status === 'RECEIVED'
                             ? 'bg-emerald-100 text-emerald-800'
@@ -375,12 +375,13 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                           {order.status.replace('_', ' ')}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <button
+                          type="button"
                           onClick={() => openReceivingModal(order)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors whitespace-nowrap"
                         >
-                          <PackageCheck className="w-4 h-4" /> Receive Items
+                          <PackageCheck className="w-4 h-4" aria-hidden="true" /> Receive Items
                         </button>
                       </td>
                     </tr>

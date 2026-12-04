@@ -1025,16 +1025,16 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
                   return (
                     <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3.5 px-4 font-bold text-indigo-600">
+                      <td className="py-3.5 px-4 font-bold text-indigo-600 whitespace-nowrap">
                         {order.po_number}
                       </td>
                       <td className="py-3.5 px-4 font-medium text-slate-800">
                         {order.supplier_name}
                       </td>
-                      <td className="py-3.5 px-4 text-slate-500 text-xs">
+                      <td className="py-3.5 px-4 text-slate-500 text-xs whitespace-nowrap">
                         {orderDate}
                       </td>
-                      <td className="py-3.5 px-4 text-slate-500 text-xs">
+                      <td className="py-3.5 px-4 text-slate-500 text-xs whitespace-nowrap">
                         {deliveryDate}
                       </td>
                       <td className="py-3.5 px-4">
@@ -1103,7 +1103,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       {/* CREATE PURCHASE ORDER MODAL */}
       {isCreateOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm overflow-y-auto overflow-x-hidden p-2 sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-900/65 overflow-y-auto overflow-x-hidden p-2 sm:p-4"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
           <div className="min-h-full flex items-center justify-center py-3 sm:py-8 pb-[env(safe-area-inset-bottom)]">

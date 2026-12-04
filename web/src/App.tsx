@@ -217,6 +217,7 @@ export function App() {
         {currentTab === 'dashboard' && (
           <DashboardView
             orders={orders}
+            isLoading={isLoading}
             onOpenCreatePO={() => {
               setCurrentTab('orders');
               setIsCreatePOOpen(true);

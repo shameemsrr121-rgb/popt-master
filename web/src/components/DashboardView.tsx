@@ -10,6 +10,7 @@ import { PurchaseOrder } from '../types';
 
 interface DashboardViewProps {
   orders: PurchaseOrder[];
+  isLoading?: boolean;
   onOpenCreatePO: () => void;
   onNavigateToTab: (tab: string) => void;
   onViewPO: (po: PurchaseOrder) => void;
@@ -17,6 +18,7 @@ interface DashboardViewProps {
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   orders,
+  isLoading = false,
   onOpenCreatePO,
   onNavigateToTab,
   onViewPO
@@ -145,7 +147,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         </div>
 
-        {orders.length === 0 ? (
+        {isLoading && orders.length === 0 ? (
+          <div className="space-y-3 py-4 animate-pulse" aria-busy="true" aria-label="Loading purchase orders">
+            {[1, 2, 3, 4].map((row) => (
+              <div key={row} className="h-10 bg-slate-100 rounded-xl w-full" />
+            ))}
+          </div>
+        ) : orders.length === 0 ? (
           <div className="py-12 text-center text-slate-400">
             <FileText className="w-10 h-10 mx-auto text-slate-300 mb-2" />
             <p className="text-sm font-medium">No purchase orders found</p>

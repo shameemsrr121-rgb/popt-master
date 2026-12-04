@@ -406,34 +406,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
+            type="button"
             onClick={() => setActiveSubTab('profile')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+            className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
               activeSubTab === 'profile' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             Company Profile
           </button>
           <button
+            type="button"
             onClick={() => setActiveSubTab('users')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+            className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
               activeSubTab === 'users' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             Users &amp; Roles
           </button>
           <button
+            type="button"
             onClick={() => setActiveSubTab('locations')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+            className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
               activeSubTab === 'locations' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             Branches &amp; Locations
           </button>
           <button
+            type="button"
             onClick={() => setActiveSubTab('taxes')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+            className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
               activeSubTab === 'taxes' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
