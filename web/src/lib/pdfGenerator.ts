@@ -5,32 +5,87 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { PurchaseOrder, Supplier, CompanyProfile } from '../types';
 
+const imageCache = new Map<string, Promise<string | null>>();
+
 /**
- * Loads an image from URL or data URI and converts to base64 for jsPDF embedding
+ * Downscales any image (Blob or data URL) to a compact JPEG thumbnail (max 180px)
+ * so jsPDF embeds it as 'JPEG' in milliseconds without bloating memory on mobile.
+ */
+async function toCompactPdfJpeg(sourceUrl: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const maxDim = 180;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(sourceUrl.startsWith('data:image/jpeg') ? sourceUrl : null);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
+      } catch {
+        resolve(sourceUrl.startsWith('data:image/jpeg') ? sourceUrl : null);
+      }
+    };
+    img.onerror = () => resolve(sourceUrl.startsWith('data:image/jpeg') ? sourceUrl : null);
+    img.src = sourceUrl;
+  });
+}
+
+/**
+ * Loads an image from URL or data URI, caches it, and converts to compact JPEG for jsPDF embedding.
  */
 export async function loadImageAsBase64(url?: string | null): Promise<string | null> {
   if (!url || !url.trim()) return null;
   const cleanUrl = url.trim();
-  if (cleanUrl.startsWith('data:image/')) return cleanUrl;
 
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3000);
-    const res = await fetch(cleanUrl, { mode: 'cors', signal: controller.signal });
-    clearTimeout(timeoutId);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        resolve(typeof reader.result === 'string' ? reader.result : null);
-      };
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
-  }
+  const cached = imageCache.get(cleanUrl);
+  if (cached) return cached;
+
+  const task = (async () => {
+    if (cleanUrl.startsWith('data:image/')) {
+      return toCompactPdfJpeg(cleanUrl);
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2000);
+      const res = await fetch(cleanUrl, { mode: 'cors', signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      try {
+        return await toCompactPdfJpeg(objectUrl);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    } catch {
+      return null;
+    }
+  })();
+
+  imageCache.set(cleanUrl, task);
+  const result = await task;
+  if (!result) imageCache.delete(cleanUrl);
+  return result;
 }
 
 export function generatePurchaseOrderPDF(
@@ -491,11 +546,18 @@ export async function downloadPurchaseOrderPDF(
       data: base64Data,
       directory: Directory.Cache
     });
-    await Share.share({
-      title: `Purchase Order ${po.po_number || ''}`.trim(),
-      files: [writeResult.uri],
-      dialogTitle: 'Save or Share Purchase Order PDF'
-    });
+    try {
+      await Share.share({
+        title: `Purchase Order ${po.po_number || ''}`.trim(),
+        files: [writeResult.uri],
+        dialogTitle: 'Save or Share Purchase Order PDF'
+      });
+    } catch (shareErr: any) {
+      const msg = String(shareErr?.message || shareErr || '').toLowerCase();
+      if (!msg.includes('cancel') && !msg.includes('abort')) {
+        throw shareErr;
+      }
+    }
     return;
   }
 

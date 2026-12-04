@@ -388,10 +388,21 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     }
   };
 
+  const [downloadingPdfId, setDownloadingPdfId] = useState<number | null>(null);
+
   const handleQuickDownloadPDF = async (po: PurchaseOrder) => {
-    const supp = suppliers.find(s => s.id === po.supplier_id || s.name.toLowerCase() === po.supplier_name.toLowerCase());
-    const { downloadPurchaseOrderPDF } = await import('../lib/pdfGenerator');
-    await downloadPurchaseOrderPDF(po, supp, companyProfile);
+    if (downloadingPdfId === po.id) return;
+    setDownloadingPdfId(po.id);
+    try {
+      const supp = suppliers.find(s => s.id === po.supplier_id || s.name.toLowerCase() === po.supplier_name.toLowerCase());
+      const { downloadPurchaseOrderPDF } = await import('../lib/pdfGenerator');
+      await downloadPurchaseOrderPDF(po, supp, companyProfile);
+    } catch (err: any) {
+      console.error('Error generating PDF:', err);
+      alert(`Could not generate PDF: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setDownloadingPdfId(null);
+    }
   };
 
   // Line items for Create PO
@@ -619,27 +630,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       const yy = String(now.getFullYear()).slice(-2);
       const prefix = `PO-${dd}${mm}${yy}-`;
 
-      let nextSeq = 1;
-      try {
-        const { data: existingPOs } = await supabase
-          .from('purchase_orders')
-          .select('po_number')
-          .like('po_number', `${prefix}%`);
-
-        if (existingPOs && existingPOs.length > 0) {
-          const numbers = existingPOs.map(p => {
-            const parts = (p.po_number || '').split('-');
-            const seqStr = parts[parts.length - 1];
-            const parsed = parseInt(seqStr, 10);
-            return isNaN(parsed) ? 0 : parsed;
-          });
-          nextSeq = Math.max(...numbers, 0) + 1;
-        }
-      } catch (err) {
-        console.warn('Could not query existing PO numbers, defaulting to sequence 1', err);
-      }
-
-      const poNumber = `${prefix}${String(nextSeq).padStart(3, '0')}`;
       const orderDateMillis = Date.now();
       const expectedDeliveryMillis = new Date(deliveryDate).getTime();
 
@@ -647,34 +637,78 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       const totalTax = calculateTotalTax();
       const grandTotal = calculateGrandTotal();
 
-      // 1. Insert Purchase Order
+      // 1. Insert Purchase Order with automatic retry on concurrent po_number collision (23505)
       const cleanBranches = selectedBranches.filter(b => !b.toLowerCase().includes('warehouse'));
       const finalBranches = cleanBranches.length > 0 ? cleanBranches.join(', ') : (branchLocations[0]?.name || '');
-      const poPayload: Record<string, any> = {
-        po_number: poNumber,
-        supplier_id: Number(supplierId),
-        supplier_name: supplierName,
-        order_date_millis: orderDateMillis,
-        expected_delivery_date_millis: expectedDeliveryMillis,
-        payment_terms: '',
-        status: 'ISSUED',
-        subtotal: subtotal,
-        tax_amount: totalTax,
-        total_amount: grandTotal,
-        notes: notes,
-        photo_uri: null,
-        location: finalBranches,
-        created_by: currentUser?.full_name || currentUser?.username || 'Web Portal'
-      };
 
-      let { data: poData, error: poError } = await supabase
-        .from('purchase_orders')
-        .insert(poPayload)
-        .select()
-        .single();
+      let poData: any = null;
+      let lastPoError: any = null;
+      const maxAttempts = 5;
 
-      if (poError || !poData) {
-        throw new Error(poError?.message || 'Failed to insert purchase order');
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        let nextSeq = 1 + attempt;
+        try {
+          const { data: existingPOs } = await supabase
+            .from('purchase_orders')
+            .select('po_number')
+            .like('po_number', `${prefix}%`);
+
+          if (existingPOs && existingPOs.length > 0) {
+            const numbers = existingPOs.map(p => {
+              const parts = (p.po_number || '').split('-');
+              const seqStr = parts[parts.length - 1];
+              const parsed = parseInt(seqStr, 10);
+              return isNaN(parsed) ? 0 : parsed;
+            });
+            nextSeq = Math.max(...numbers, 0) + 1 + (attempt > 0 ? attempt - 1 : 0);
+          }
+        } catch (err) {
+          console.warn('Could not query existing PO numbers, defaulting sequence', err);
+        }
+
+        const poNumber = `${prefix}${String(nextSeq).padStart(3, '0')}`;
+        const poPayload: Record<string, any> = {
+          po_number: poNumber,
+          supplier_id: Number(supplierId),
+          supplier_name: supplierName,
+          order_date_millis: orderDateMillis,
+          expected_delivery_date_millis: expectedDeliveryMillis,
+          payment_terms: '',
+          status: 'ISSUED',
+          subtotal: subtotal,
+          tax_amount: totalTax,
+          total_amount: grandTotal,
+          notes: notes,
+          photo_uri: null,
+          location: finalBranches,
+          created_by: currentUser?.full_name || currentUser?.username || 'Web Portal'
+        };
+
+        const { data, error } = await supabase
+          .from('purchase_orders')
+          .insert(poPayload)
+          .select()
+          .single();
+
+        if (!error && data) {
+          poData = data;
+          lastPoError = null;
+          break;
+        }
+
+        lastPoError = error;
+        const isDuplicate =
+          error?.code === '23505' ||
+          String(error?.message || '').toLowerCase().includes('duplicate') ||
+          String(error?.message || '').toLowerCase().includes('unique');
+
+        if (!isDuplicate) {
+          break;
+        }
+      }
+
+      if (lastPoError || !poData) {
+        throw new Error(lastPoError?.message || 'Failed to insert purchase order');
       }
 
       // 2. Insert Line Items
