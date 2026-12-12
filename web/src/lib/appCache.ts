@@ -17,10 +17,12 @@ export interface AppDataSnapshot {
 }
 
 const CACHE_PREFIX = 'popt_app_cache_v1_';
-const MAX_CACHED_ORDERS = 120;
+const MAX_CACHED_ORDERS = 60;
 
 function stripInlinePhoto(uri?: string | null): string | null | undefined {
   if (!uri) return uri;
+  // Fast path: storage URLs need no JSON parsing
+  if (!uri.includes('data:')) return uri;
   // Keep lightweight storage URLs; skip multi-KB inline data URIs in localStorage cache
   const clean = parsePhotoList(uri).filter((u) => !u.startsWith('data:'));
   return serializePhotoList(clean);

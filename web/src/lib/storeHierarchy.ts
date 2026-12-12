@@ -69,28 +69,33 @@ export function getCachedStoreHierarchy(): StoreHierarchyItem[] {
  */
 export async function getStoreHierarchy(): Promise<StoreHierarchyItem[]> {
   let list: StoreHierarchyItem[] = [];
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
 
-  // 1. Try Supabase store_hierarchy table if it exists
-  try {
-    const { data, error } = await supabase.from('store_hierarchy').select('*');
-    if (!error && Array.isArray(data) && data.length > 0) {
-      list = cleanLegacySeeds(
-        data.map((d: any) => ({
-          id: String(d.id || `${d.division}-${d.section}-${d.department}`),
-          division: d.division || '',
-          section: d.section || '',
-          department: d.department || '',
-          type: (d.type === 'Textile' || d.type === 'Readymade') ? d.type : 'Readymade',
-        }))
-      );
-      // Cache cleaned to localStorage
-      try {
-        localStorage.setItem(HIERARCHY_STORAGE_KEY, JSON.stringify(list));
-      } catch {}
-      return list;
+  // 1. Try Supabase store_hierarchy table if online
+  if (!isOffline) {
+    try {
+      const { data, error } = await supabase
+        .from('store_hierarchy')
+        .select('id, division, section, department, type');
+      if (!error && Array.isArray(data) && data.length > 0) {
+        list = cleanLegacySeeds(
+          data.map((d: any) => ({
+            id: String(d.id || `${d.division}-${d.section}-${d.department}`),
+            division: d.division || '',
+            section: d.section || '',
+            department: d.department || '',
+            type: (d.type === 'Textile' || d.type === 'Readymade') ? d.type : 'Readymade',
+          }))
+        );
+        // Cache cleaned to localStorage
+        try {
+          localStorage.setItem(HIERARCHY_STORAGE_KEY, JSON.stringify(list));
+        } catch {}
+        return list;
+      }
+    } catch (err) {
+      // Graceful fallback if table does not exist
     }
-  } catch (err) {
-    // Graceful fallback if table does not exist
   }
 
   // 2. Read from localStorage
@@ -104,9 +109,16 @@ export async function getStoreHierarchy(): Promise<StoreHierarchyItem[]> {
     }
   } catch {}
 
+  if (isOffline) {
+    return list;
+  }
+
   // 3. Query existing inventory to discover any custom divisions/sections/departments created by users
   try {
-    const { data: invData } = await supabase.from('inventory').select('division, section, department, category');
+    const { data: invData } = await supabase
+      .from('inventory')
+      .select('division, section, department, category')
+      .limit(1000);
     if (invData && Array.isArray(invData)) {
       let updated = false;
       const existingKeys = new Set(

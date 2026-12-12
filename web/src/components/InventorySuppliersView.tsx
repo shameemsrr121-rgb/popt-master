@@ -751,7 +751,7 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
                   </div>
                   <div>
                     <h3 className="font-bold text-slate-900 text-base">Import Suppliers from Excel</h3>
-                    <p className="text-xs text-slate-500">Web App Only — Supports `.xlsx` and `.csv` spreadsheets</p>
+                    <p className="text-xs text-slate-500">Web App Only — Supports .xlsx and .csv spreadsheets</p>
                   </div>
                 </div>
                 <button

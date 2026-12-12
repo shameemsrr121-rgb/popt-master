@@ -122,15 +122,17 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
     if (!selectedOrder) return;
     setIsSaving(true);
     try {
-      // 1. Update received quantity for each item
-      for (const item of receivingItems) {
-        if (item.id) {
-          await supabase
-            .from('po_items')
-            .update({ quantity_received: item.quantity_received })
-            .eq('id', item.id);
-        }
-      }
+      // 1. Update received quantities in parallel instead of serial round-trips
+      await Promise.all(
+        receivingItems
+          .filter((item) => Boolean(item.id))
+          .map((item) =>
+            supabase
+              .from('po_items')
+              .update({ quantity_received: item.quantity_received })
+              .eq('id', item.id)
+          )
+      );
 
       // 2. Determine new PO status
       const allReceived = receivingItems.every(i => i.quantity_received >= i.quantity_ordered);

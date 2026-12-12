@@ -51,6 +51,7 @@ interface PurchaseOrdersViewProps {
   setSelectedPOForView: (po: PurchaseOrder | null) => void;
   isCreateOpen: boolean;
   setIsCreateOpen: (open: boolean) => void;
+  onOrdersChanged?: () => Promise<unknown> | void;
   onPendingQueueChanged?: () => Promise<unknown> | void;
 }
 
@@ -66,6 +67,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   setSelectedPOForView,
   isCreateOpen,
   setIsCreateOpen,
+  onOrdersChanged,
   onPendingQueueChanged
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -742,7 +744,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           type: 'synced',
           message: `Purchase Order ${publishResult.poNumber} published to server.`
         });
-        onRefresh();
+        await (onOrdersChanged ? onOrdersChanged() : onRefresh());
       }
     } catch (err: any) {
       alert(`Error creating PO: ${err.message}`);
@@ -781,7 +783,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       if (selectedPOForView?.id === order.id) {
         setSelectedPOForView(null);
       }
-      onRefresh();
+      await (onOrdersChanged ? onOrdersChanged() : onRefresh());
     }
   };
 

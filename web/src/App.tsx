@@ -501,6 +501,7 @@ export function App() {
             companyProfile={companyProfile}
             currentUser={currentUser}
             onRefresh={fetchData}
+            onOrdersChanged={fetchOrdersOnly}
             selectedPOForView={selectedPOForView}
             setSelectedPOForView={setSelectedPOForView}
             isCreateOpen={isCreatePOOpen}
@@ -513,7 +514,7 @@ export function App() {
           <DeliveriesView
             orders={orders}
             currentUser={currentUser}
-            onRefresh={fetchData}
+            onRefresh={fetchOrdersOnly}
           />
         )}
 
