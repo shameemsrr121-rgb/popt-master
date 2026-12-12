@@ -85,6 +85,22 @@ export function parseMultiplierCount(raw?: string | null): number {
   return 1;
 }
 
+export function parseSizeRange(raw?: string | null): [string, string] {
+  const sizeStr = raw || '';
+  const idx = sizeStr.indexOf(' - ');
+  if (idx !== -1) {
+    return [sizeStr.slice(0, idx), sizeStr.slice(idx + 3)];
+  }
+  return [sizeStr, ''];
+}
+
+export function formatSizeRange(start: string, end: string): string {
+  const s = start.trim();
+  const e = end.trim();
+  if (s && e) return `${s} - ${e}`;
+  return s || e;
+}
+
 export interface AutoQuantityResult {
   sizeCount: number;
   colourCount: number;

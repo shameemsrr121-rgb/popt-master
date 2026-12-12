@@ -29,26 +29,10 @@ import { PurchaseOrder, PurchaseOrderItem, Supplier, Location, InventoryItem, Co
 import { supabase, uploadPoAttachment, fileToOptimizedDataUrl } from '../lib/supabase';
 import { sharePurchaseOrderOnWhatsApp } from '../lib/whatsappShare';
 import { getStoreHierarchy, getCachedStoreHierarchy } from '../lib/storeHierarchy';
-import { ALL_SIZE_CHART_OPTIONS, calculateSizeCount, computeAutoQuantity } from '../lib/sizeChart';
-import { parsePhotoList } from '../lib/photoList';
+import { ALL_SIZE_CHART_OPTIONS, calculateSizeCount, computeAutoQuantity, parseSizeRange, formatSizeRange } from '../lib/sizeChart';
+import { expandPoItemsPerPic } from '../lib/photoList';
 import { CameraCaptureDialog } from './CameraCaptureDialog';
 import { SearchableSupplierSelect, SearchableDepartmentInput } from './SearchableDropdowns';
-
-const parseSizeRange = (sizeStr?: string): [string, string] => {
-  if (!sizeStr) return ['', ''];
-  const idx = sizeStr.indexOf(' - ');
-  if (idx !== -1) {
-    return [sizeStr.slice(0, idx), sizeStr.slice(idx + 3)];
-  }
-  return [sizeStr, ''];
-};
-
-const formatSizeRange = (start: string, end: string): string => {
-  const s = start.trim();
-  const e = end.trim();
-  if (s && e) return `${s} - ${e}`;
-  return s || e;
-};
 
 interface PurchaseOrdersViewProps {
   orders: PurchaseOrder[];
@@ -1958,17 +1942,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               {/* Separate row per pic with large photo and details below (Mobile & Print friendly) */}
               <div className="space-y-3">
                 {selectedPOForView.items && selectedPOForView.items.length > 0 ? (() => {
-                  const expandedRows = selectedPOForView.items.flatMap((item) => {
-                    const photos = parsePhotoList(
-                      item.photo_uri || (selectedPOForView.items?.length === 1 ? selectedPOForView.photo_uri : null)
-                    );
-                    if (photos.length <= 1) {
-                      return [{ item, photoUrl: photos[0] || null }];
-                    }
-                    return photos.map((photoUrl) => ({ item, photoUrl }));
-                  });
+                  const expandedRows = expandPoItemsPerPic(selectedPOForView);
 
-                  return expandedRows.map(({ item, photoUrl }, rowIdx) => {
+                  return expandedRows.map(({ item, photoUrl, colour, setOption, qty, unitPrice, total }, rowIdx) => {
                     const designLabel =
                       item.c3_design?.trim() ||
                       (item.item_name &&
@@ -1976,7 +1952,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       !/^item #\d+$/i.test(item.item_name.trim())
                         ? item.item_name
                         : '—');
-                    const rowTotal = Number(item.quantity_ordered || 0) * Number(item.unit_price || 0);
 
                     return (
                       <div
@@ -2000,7 +1975,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             )}
                           </div>
                           <span className="text-sm font-extrabold text-slate-900 shrink-0">
-                            ₹{rowTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            ₹{total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
                         </div>
 
@@ -2030,23 +2005,23 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           </div>
                           <div className="bg-violet-50/70 rounded-lg px-2.5 py-1.5 border border-violet-100">
                             <div className="text-[10px] uppercase font-bold text-violet-500">Colour</div>
-                            <div className="font-bold text-violet-900">{item.c4_colour || '—'}</div>
+                            <div className="font-bold text-violet-900">{colour || '—'}</div>
                           </div>
                           <div className="bg-amber-50/70 rounded-lg px-2.5 py-1.5 border border-amber-100">
                             <div className="text-[10px] uppercase font-bold text-amber-600">Set</div>
-                            <div className="font-bold text-amber-900">{item.c1_brand || '—'}</div>
+                            <div className="font-bold text-amber-900">{setOption || '—'}</div>
                           </div>
                           <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
                             <div className="text-[10px] uppercase font-bold text-slate-400">Qty</div>
-                            <div className="font-extrabold text-slate-900">{item.quantity_ordered} pcs</div>
+                            <div className="font-extrabold text-slate-900">{qty} pcs</div>
                           </div>
                           <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
                             <div className="text-[10px] uppercase font-bold text-slate-400">Cost Rate</div>
-                            <div className="font-bold text-slate-800">₹{Number(item.unit_price).toFixed(2)}</div>
+                            <div className="font-bold text-slate-800">₹{unitPrice.toFixed(2)}</div>
                           </div>
                           <div className="bg-indigo-50/70 rounded-lg px-2.5 py-1.5 border border-indigo-100">
                             <div className="text-[10px] uppercase font-bold text-indigo-500">Approx. Total</div>
-                            <div className="font-extrabold text-indigo-900">₹{rowTotal.toFixed(2)}</div>
+                            <div className="font-extrabold text-indigo-900">₹{total.toFixed(2)}</div>
                           </div>
                         </div>
                       </div>

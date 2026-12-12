@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { PurchaseOrder, Supplier, CompanyProfile } from '../types';
+import { expandPoItemsPerPic } from './photoList';
 
 /**
  * Format clean, human-readable WhatsApp message text with order details.
@@ -21,15 +22,21 @@ export function formatPurchaseOrderWhatsAppMessage(
       })
     : 'N/A';
 
-  const items = po.items || [];
-  const itemsText = items.length > 0
-    ? items.map((item, idx) => {
-        const qty = Number(item.quantity_ordered) || 0;
-        const price = Number(item.unit_price) || 0;
-        const total = Number(item.total_price) || qty * price;
-        
-        const details = `${idx + 1}. *${item.item_name}* - ${qty} pcs @ ₹${price.toLocaleString('en-IN')} = ₹${total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-        return details;
+  const expandedRows = expandPoItemsPerPic(po);
+  const itemsText = expandedRows.length > 0
+    ? expandedRows.map((row, idx) => {
+        const label =
+          row.item.c3_design?.trim() ||
+          row.item.item_name?.trim() ||
+          row.item.department?.trim() ||
+          `Item #${idx + 1}`;
+        const meta = [
+          row.item.c2_size ? `Size: ${row.item.c2_size}` : '',
+          row.colour ? `Colour: ${row.colour}` : '',
+          row.setOption ? `Set: ${row.setOption}` : ''
+        ].filter(Boolean).join(', ');
+        const metaSuffix = meta ? ` (${meta})` : '';
+        return `${idx + 1}. *${label}*${metaSuffix} - ${row.qty} pcs @ ₹${row.unitPrice.toLocaleString('en-IN')} = ₹${row.total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
       }).join('\n')
     : 'No items listed';
 

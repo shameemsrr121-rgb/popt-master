@@ -3,7 +3,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { jsPDF } from 'jspdf';
 import { PurchaseOrder, PurchaseOrderItem, Supplier, CompanyProfile } from '../types';
-import { parsePhotoList } from './photoList';
+import { ExpandedPoPhotoRow, expandPoItemsPerPic } from './photoList';
 
 const imageCache = new Map<string, Promise<string | null>>();
 
@@ -88,24 +88,6 @@ export async function loadImageAsBase64(url?: string | null): Promise<string | n
   return result;
 }
 
-interface ExpandedPdfRow {
-  item: PurchaseOrderItem;
-  photoUrl: string | null;
-}
-
-function expandPoItemsPerPic(po: PurchaseOrder): ExpandedPdfRow[] {
-  const items = po.items || [];
-  return items.flatMap((item) => {
-    const photos = parsePhotoList(
-      item.photo_uri || (items.length === 1 ? po.photo_uri : null)
-    );
-    if (photos.length <= 1) {
-      return [{ item, photoUrl: photos[0] ?? null }];
-    }
-    return photos.map((photoUrl) => ({ item, photoUrl }));
-  });
-}
-
 function getDesignLabel(item: PurchaseOrderItem): string {
   const rawName = (item.item_name || '').trim();
   const isLegacyPlaceholder =
@@ -120,7 +102,7 @@ export function generatePurchaseOrderPDF(
   supplier?: Supplier,
   company?: CompanyProfile | null,
   itemImages?: (string | null)[],
-  expandedRowsOverride?: ExpandedPdfRow[]
+  expandedRowsOverride?: ExpandedPoPhotoRow[]
 ): jsPDF {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -287,7 +269,7 @@ export function generatePurchaseOrderPDF(
   const rows = expandedRowsOverride ?? expandPoItemsPerPic(po);
 
   rows.forEach((row, index) => {
-    const { item } = row;
+    const { item, colour, setOption, qty, unitPrice, total } = row;
     const itemImg = itemImages ? itemImages[index] : null;
     const hasImg = !!itemImg;
     const photoAreaH = hasImg ? 64 : 0;
@@ -300,9 +282,6 @@ export function generatePurchaseOrderPDF(
       currentY = 14;
     }
 
-    const qty = Number(item.quantity_ordered) || 0;
-    const unitPrice = Number(item.unit_price) || 0;
-    const total = qty * unitPrice;
     const designLabel = getDesignLabel(item);
     const deptDiv = [
       item.department && item.department.toLowerCase() !== 'general' ? item.department : '',
@@ -389,8 +368,8 @@ export function generatePurchaseOrderPDF(
 
     // Row 1 below pic: Size | Colour | Set
     drawField('Size', item.c2_size || '—', x1, innerY + 3.5);
-    drawField('Colour', item.c4_colour || '—', x2, innerY + 3.5);
-    drawField('Set', item.c1_brand || '—', x3, innerY + 3.5);
+    drawField('Colour', colour || '—', x2, innerY + 3.5);
+    drawField('Set', setOption || '—', x3, innerY + 3.5);
 
     // Row 2 below pic: Qty | Cost Rate | Approx. Total
     drawField('Quantity', `${qty} pcs`, x1, innerY + 15);
