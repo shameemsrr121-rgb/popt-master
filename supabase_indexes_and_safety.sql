@@ -69,9 +69,27 @@ BEGIN
     END LOOP;
 END $$;
 
--- 4. STORAGE ATTACHMENT CLEANUP POLICY (Allows app to delete orphaned photos when POs are deleted)
+-- 4. STORAGE BUCKET & ATTACHMENT POLICIES (Store compressed photos in Storage instead of DB base64)
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('po-attachments', 'po-attachments', true)
+ON CONFLICT (id) DO UPDATE SET public = true;
+
 DO $$
 BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_policies WHERE policyname = 'Public Read po-attachments'
+    ) THEN
+        CREATE POLICY "Public Read po-attachments" ON storage.objects
+        FOR SELECT USING (bucket_id = 'po-attachments');
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_policies WHERE policyname = 'Public Upload po-attachments'
+    ) THEN
+        CREATE POLICY "Public Upload po-attachments" ON storage.objects
+        FOR INSERT WITH CHECK (bucket_id = 'po-attachments');
+    END IF;
+
     IF NOT EXISTS (
         SELECT 1 FROM pg_policies WHERE policyname = 'Public Delete po-attachments'
     ) THEN

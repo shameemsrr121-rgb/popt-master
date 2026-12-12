@@ -5,6 +5,26 @@
 -- while normalizing FKs, junction tables, multi-photo rows, and triggers.
 -- =====================================================================
 
+-- 0. REMOVE DEPRECATED TAX TABLES & ZERO OBSOLETE TAX VALUES
+DROP TABLE IF EXISTS public.po_tax_breakdowns CASCADE;
+DROP TABLE IF EXISTS public.category_tax_rules CASCADE;
+
+UPDATE public.po_items
+SET
+    tax_percent = 0,
+    tax_amount = 0,
+    taxable_amount = coalesce(quantity_ordered, 0) * coalesce(unit_price, 0),
+    total_price = coalesce(quantity_ordered, 0) * coalesce(unit_price, 0)
+WHERE coalesce(tax_percent, 0) <> 0
+   OR coalesce(tax_amount, 0) <> 0;
+
+UPDATE public.purchase_orders po
+SET
+    subtotal = coalesce((SELECT sum(coalesce(quantity_ordered, 0) * coalesce(unit_price, 0)) FROM public.po_items WHERE po_id = po.id), po.subtotal),
+    tax_amount = 0,
+    total_amount = coalesce((SELECT sum(coalesce(quantity_ordered, 0) * coalesce(unit_price, 0)) FROM public.po_items WHERE po_id = po.id), po.subtotal)
+WHERE coalesce(po.tax_amount, 0) <> 0;
+
 -- 1. CLEAN MASTER TEXT DATA (Remove stray whitespace for accurate joins)
 UPDATE public.suppliers
 SET
@@ -154,26 +174,34 @@ CREATE TABLE IF NOT EXISTS public.po_item_photos (
 CREATE INDEX IF NOT EXISTS idx_po_item_photos_item ON public.po_item_photos(po_item_id, sort_order);
 
 -- Backfill single URLs and legacy JSON array photo_uri values into po_item_photos
-INSERT INTO public.po_item_photos (po_item_id, photo_url, sort_order)
-SELECT
-    pi.id,
-    elem.val,
-    (elem.ord - 1)::INT
-FROM public.po_items pi
-CROSS JOIN LATERAL jsonb_array_elements_text(pi.photo_uri::jsonb) WITH ORDINALITY AS elem(val, ord)
-WHERE trim(coalesce(pi.photo_uri, '')) LIKE '[%'
-  AND trim(elem.val) <> ''
-ON CONFLICT (po_item_id, sort_order) DO NOTHING;
-
-INSERT INTO public.po_item_photos (po_item_id, photo_url, sort_order)
-SELECT
-    pi.id,
-    trim(pi.photo_uri),
-    0
-FROM public.po_items pi
-WHERE trim(coalesce(pi.photo_uri, '')) <> ''
-  AND trim(pi.photo_uri) NOT LIKE '[%'
-ON CONFLICT (po_item_id, sort_order) DO NOTHING;
+DO $$
+DECLARE
+    rec RECORD;
+BEGIN
+    FOR rec IN
+        SELECT id, trim(photo_uri) AS raw_uri
+        FROM public.po_items
+        WHERE trim(coalesce(photo_uri, '')) <> ''
+    LOOP
+        IF rec.raw_uri LIKE '[%' THEN
+            BEGIN
+                INSERT INTO public.po_item_photos (po_item_id, photo_url, sort_order)
+                SELECT rec.id, elem.val, (elem.ord - 1)::INT
+                FROM jsonb_array_elements_text(rec.raw_uri::jsonb) WITH ORDINALITY AS elem(val, ord)
+                WHERE trim(elem.val) <> ''
+                ON CONFLICT (po_item_id, sort_order) DO NOTHING;
+            EXCEPTION WHEN others THEN
+                INSERT INTO public.po_item_photos (po_item_id, photo_url, sort_order)
+                VALUES (rec.id, rec.raw_uri, 0)
+                ON CONFLICT (po_item_id, sort_order) DO NOTHING;
+            END;
+        ELSE
+            INSERT INTO public.po_item_photos (po_item_id, photo_url, sort_order)
+            VALUES (rec.id, rec.raw_uri, 0)
+            ON CONFLICT (po_item_id, sort_order) DO NOTHING;
+        END IF;
+    END LOOP;
+END $$;
 
 -- 5. AUTO-SYNC TRIGGERS SO APP WRITES STAY AUTOMATICALLY NORMALIZED
 CREATE OR REPLACE FUNCTION public.trg_sync_hierarchy_id()
