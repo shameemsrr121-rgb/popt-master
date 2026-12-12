@@ -150,3 +150,33 @@ export async function uploadPoAttachment(file: File, prefix: string = 'po'): Pro
     }
   }
 }
+
+/**
+ * Deletes uploaded images from the `po-attachments` Storage bucket when a PO is deleted
+ * so orphaned dress photos do not accumulate and waste storage quota.
+ */
+export async function deletePoAttachmentsFromStorage(
+  urls: Array<string | null | undefined>
+): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  const bucketMarker = '/storage/v1/object/public/po-attachments/';
+  const objectPaths = Array.from(
+    new Set(
+      urls
+        .filter((u): u is string => typeof u === 'string' && u.includes(bucketMarker))
+        .map((u) => {
+          const after = u.split(bucketMarker)[1] || '';
+          return decodeURIComponent(after.split('?')[0]).trim();
+        })
+        .filter(Boolean)
+    )
+  );
+
+  if (objectPaths.length === 0) return;
+
+  try {
+    await supabase.storage.from('po-attachments').remove(objectPaths);
+  } catch (err) {
+    console.warn('Failed to clean up PO storage attachments:', err);
+  }
+}

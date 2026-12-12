@@ -17,6 +17,7 @@ export default defineConfig({
         deps.filter(
           (dep) =>
             !dep.includes('pdf-vendor') &&
+            !dep.includes('excelImport') &&
             !dep.includes('html2canvas') &&
             !dep.includes('purify') &&
             !dep.includes('index.es')
@@ -28,7 +29,7 @@ export default defineConfig({
           'react-vendor': ['react', 'react-dom'],
           'supabase-vendor': ['@supabase/supabase-js'],
           'capacitor-vendor': ['@capacitor/core'],
-          'pdf-vendor': ['jspdf', 'jspdf-autotable']
+          'pdf-vendor': ['jspdf']
         }
       }
     }

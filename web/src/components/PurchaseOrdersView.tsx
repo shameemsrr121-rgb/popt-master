@@ -26,11 +26,11 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { PurchaseOrder, PurchaseOrderItem, Supplier, Location, InventoryItem, CompanyProfile, User, StoreHierarchyItem } from '../types';
-import { supabase, uploadPoAttachment, fileToOptimizedDataUrl } from '../lib/supabase';
+import { supabase, uploadPoAttachment, fileToOptimizedDataUrl, deletePoAttachmentsFromStorage } from '../lib/supabase';
 import { sharePurchaseOrderOnWhatsApp } from '../lib/whatsappShare';
 import { getStoreHierarchy, getCachedStoreHierarchy } from '../lib/storeHierarchy';
 import { ALL_SIZE_CHART_OPTIONS, calculateSizeCount, computeAutoQuantity, parseSizeRange, formatSizeRange } from '../lib/sizeChart';
-import { expandPoItemsPerPic } from '../lib/photoList';
+import { expandPoItemsPerPic, parsePhotoList } from '../lib/photoList';
 import { CameraCaptureDialog } from './CameraCaptureDialog';
 import { SearchableSupplierSelect, SearchableDepartmentInput } from './SearchableDropdowns';
 import {
@@ -772,7 +772,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       return;
     }
     if (confirm('Are you sure you want to delete this purchase order?')) {
+      const photoUrls = [
+        ...parsePhotoList(order.photo_uri),
+        ...(order.items || []).flatMap((it) => parsePhotoList(it.photo_uri))
+      ];
       await supabase.from('purchase_orders').delete().eq('id', order.id);
+      void deletePoAttachmentsFromStorage(photoUrls);
       if (selectedPOForView?.id === order.id) {
         setSelectedPOForView(null);
       }

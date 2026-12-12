@@ -89,7 +89,8 @@ export function App() {
     const { data: ordersData } = await supabase
       .from('purchase_orders')
       .select('*, items:po_items(*)')
-      .order('id', { ascending: false });
+      .order('id', { ascending: false })
+      .limit(500);
     if (ordersData) {
       setOrders(ordersData);
       writeAppCache(userIdRef.current, { orders: ordersData });
@@ -132,7 +133,7 @@ export function App() {
 
   const fetchInventoryOnly = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    const { data: inventoryData } = await supabase.from('inventory').select('*').order('name');
+    const { data: inventoryData } = await supabase.from('inventory').select('*').order('name').limit(1000);
     if (inventoryData) {
       setInventory(inventoryData);
       writeAppCache(userIdRef.current, { inventory: inventoryData });
@@ -158,6 +159,7 @@ export function App() {
         .from('purchase_orders')
         .select('*, items:po_items(*)')
         .order('id', { ascending: false })
+        .limit(500)
         .then(({ data }) => {
           if (data) {
             setOrders(data);
@@ -180,7 +182,7 @@ export function App() {
         }
       });
 
-      const inventoryPromise = supabase.from('inventory').select('*').order('name').then(({ data }) => {
+      const inventoryPromise = supabase.from('inventory').select('*').order('name').limit(1000).then(({ data }) => {
         if (data) {
           setInventory(data);
           writeAppCache(uid, { inventory: data });
