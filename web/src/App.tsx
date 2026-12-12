@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
+import { WifiOff, RefreshCw, CloudUpload, CheckCircle2, X } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { readAppCache, writeAppCache, clearAppCache } from './lib/appCache';
+import {
+  listPendingOfflinePOs,
+  pendingToPurchaseOrder,
+  syncPendingOfflinePOs,
+  type PendingOfflinePO,
+} from './lib/offlinePoQueue';
 import { 
   User, 
   CompanyProfile, 
@@ -60,6 +67,14 @@ export function App() {
   const [isCreatePOOpen, setIsCreatePOOpen] = useState(false);
   const [selectedPOForView, setSelectedPOForView] = useState<PurchaseOrder | null>(null);
 
+  // Offline status & outbox queue state
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+  const [pendingOfflinePOs, setPendingOfflinePOs] = useState<PendingOfflinePO[]>([]);
+  const [isSyncingOfflinePOs, setIsSyncingOfflinePOs] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
   const userIdRef = useRef<number | undefined>(currentUser?.id);
   userIdRef.current = currentUser?.id;
   const hydratedUserIdRef = useRef<number | undefined>(
@@ -67,6 +82,10 @@ export function App() {
   );
 
   const fetchOrdersOnly = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsLoading(false);
+      return;
+    }
     const { data: ordersData } = await supabase
       .from('purchase_orders')
       .select('*, items:po_items(*)')
@@ -78,7 +97,41 @@ export function App() {
     setIsLoading(false);
   }, []);
 
+  const refreshPendingQueue = useCallback(async () => {
+    const items = await listPendingOfflinePOs(userIdRef.current);
+    setPendingOfflinePOs(items);
+    return items;
+  }, []);
+
+  const runOfflineSync = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const before = await listPendingOfflinePOs(userIdRef.current);
+    setPendingOfflinePOs(before);
+    if (before.length === 0) return;
+
+    setIsSyncingOfflinePOs(true);
+    try {
+      const result = await syncPendingOfflinePOs(userIdRef.current);
+      await refreshPendingQueue();
+      if (result.syncedCount > 0) {
+        await fetchOrdersOnly();
+        setSyncNotice({
+          type: 'success',
+          text: `Published ${result.syncedCount} offline PO${result.syncedCount > 1 ? 's' : ''} (${result.assignedNumbers.join(', ')})`,
+        });
+      } else if (result.failedCount > 0 && result.lastError) {
+        setSyncNotice({
+          type: 'error',
+          text: `Could not sync offline PO: ${result.lastError}`,
+        });
+      }
+    } finally {
+      setIsSyncingOfflinePOs(false);
+    }
+  }, [fetchOrdersOnly, refreshPendingQueue]);
+
   const fetchInventoryOnly = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     const { data: inventoryData } = await supabase.from('inventory').select('*').order('name');
     if (inventoryData) {
       setInventory(inventoryData);
@@ -88,6 +141,10 @@ export function App() {
 
   // Fetch all initial data without blocking Dashboard skeleton on secondary tables
   const fetchData = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsLoading(false);
+      return;
+    }
     const uid = userIdRef.current;
     try {
       const profilePromise = supabase.from('company_profile').select('*').single().then(({ data }) => {
@@ -204,6 +261,28 @@ export function App() {
       });
 
     fetchData();
+    refreshPendingQueue().then((items) => {
+      if (items.length > 0 && (typeof navigator === 'undefined' || navigator.onLine)) {
+        void runOfflineSync();
+      }
+    });
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      void runOfflineSync().then(() => fetchData());
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void runOfflineSync();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     // Warm up the most-used lazy tab chunk during browser idle time
     const idleWin = window as unknown as {
@@ -255,9 +334,12 @@ export function App() {
         if (timerId !== undefined) window.clearTimeout(timerId);
       });
       refreshTimersRef.current = {};
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       supabase.removeChannel(channel);
     };
-  }, [currentUserId, fetchData, fetchOrdersOnly, fetchInventoryOnly, handleLogout]);
+  }, [currentUserId, fetchData, fetchOrdersOnly, fetchInventoryOnly, handleLogout, refreshPendingQueue, runOfflineSync]);
 
   const handleLoginSuccess = (user: User, rememberMe = true) => {
     setCurrentUser(user);
@@ -287,6 +369,16 @@ export function App() {
     }
   }, [currentTab, currentUser]);
 
+  const offlineAsPurchaseOrders = useMemo(
+    () => pendingOfflinePOs.map(pendingToPurchaseOrder),
+    [pendingOfflinePOs]
+  );
+
+  const mergedOrders = useMemo(
+    () => [...offlineAsPurchaseOrders, ...orders],
+    [offlineAsPurchaseOrders, orders]
+  );
+
   const openPOCount = useMemo(
     () => orders.filter((o) => o.status === 'ISSUED' || o.status === 'PARTIALLY_RECEIVED').length,
     [orders]
@@ -310,10 +402,74 @@ export function App() {
         pendingDeliveriesCount={pendingDeliveriesCount}
       />
 
+      {(!isOnline || pendingOfflinePOs.length > 0 || isSyncingOfflinePOs || syncNotice) && (
+        <div className="w-full max-w-[1920px] mx-auto px-3 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 pt-3">
+          {!isOnline && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+              <div className="flex items-center gap-2">
+                <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Offline Mode — You can still create POs. They are saved locally
+                  {pendingOfflinePOs.length > 0 ? ` (${pendingOfflinePOs.length} pending)` : ''} and will auto-publish when connected.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {isOnline && (pendingOfflinePOs.length > 0 || isSyncingOfflinePOs) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs font-semibold">
+              <div className="flex items-center gap-2">
+                {isSyncingOfflinePOs ? (
+                  <RefreshCw className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />
+                ) : (
+                  <CloudUpload className="w-4 h-4 text-indigo-600 shrink-0" />
+                )}
+                <span>
+                  {isSyncingOfflinePOs
+                    ? `Publishing ${pendingOfflinePOs.length} offline PO(s) with unique server PO numbers...`
+                    : `${pendingOfflinePOs.length} offline PO(s) waiting to publish to server`}
+                </span>
+              </div>
+              {!isSyncingOfflinePOs && (
+                <button
+                  type="button"
+                  onClick={() => void runOfflineSync()}
+                  className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-2xs"
+                >
+                  Publish Now
+                </button>
+              )}
+            </div>
+          )}
+
+          {syncNotice && (
+            <div
+              className={`mt-2 flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold ${
+                syncNotice.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{syncNotice.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSyncNotice(null)}
+                className="p-1 rounded hover:bg-black/5 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <main className="flex-1 w-full max-w-[1920px] mx-auto px-3 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 py-5 sm:py-6 overflow-x-hidden">
         {currentTab === 'dashboard' && (
           <DashboardView
-            orders={orders}
+            orders={mergedOrders}
             isLoading={isLoading}
             onOpenCreatePO={() => {
               setCurrentTab('orders');
@@ -336,7 +492,7 @@ export function App() {
         >
         {currentTab === 'orders' && (
           <PurchaseOrdersView
-            orders={orders}
+            orders={mergedOrders}
             suppliers={suppliers}
             locations={locations}
             inventory={inventory}
@@ -347,6 +503,7 @@ export function App() {
             setSelectedPOForView={setSelectedPOForView}
             isCreateOpen={isCreatePOOpen}
             setIsCreateOpen={setIsCreatePOOpen}
+            onPendingQueueChanged={refreshPendingQueue}
           />
         )}
 

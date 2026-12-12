@@ -33,6 +33,11 @@ import { ALL_SIZE_CHART_OPTIONS, calculateSizeCount, computeAutoQuantity, parseS
 import { expandPoItemsPerPic } from '../lib/photoList';
 import { CameraCaptureDialog } from './CameraCaptureDialog';
 import { SearchableSupplierSelect, SearchableDepartmentInput } from './SearchableDropdowns';
+import {
+  deletePendingOfflinePO,
+  OfflinePurchaseOrderDraft,
+  publishOrQueuePurchaseOrder,
+} from '../lib/offlinePoQueue';
 
 interface PurchaseOrdersViewProps {
   orders: PurchaseOrder[];
@@ -46,6 +51,7 @@ interface PurchaseOrdersViewProps {
   setSelectedPOForView: (po: PurchaseOrder | null) => void;
   isCreateOpen: boolean;
   setIsCreateOpen: (open: boolean) => void;
+  onPendingQueueChanged?: () => Promise<unknown> | void;
 }
 
 export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
@@ -59,9 +65,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   selectedPOForView,
   setSelectedPOForView,
   isCreateOpen,
-  setIsCreateOpen
+  setIsCreateOpen,
+  onPendingQueueChanged
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [poFeedback, setPoFeedback] = useState<{ type: 'synced' | 'queued'; message: string } | null>(null);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedSupplierFilter, setSelectedSupplierFilter] = useState('ALL');
   const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState('ALL');
@@ -655,124 +663,47 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       const selectedSupplier = suppliers.find(s => s.id === Number(supplierId));
       const supplierName = selectedSupplier?.name || 'Selected Vendor';
 
-      // Generate PO Number with format PO-DDMMYY-001 (auto-incrementing per day)
-      const now = new Date();
-      const dd = String(now.getDate()).padStart(2, '0');
-      const mm = String(now.getMonth() + 1).padStart(2, '0');
-      const yy = String(now.getFullYear()).slice(-2);
-      const prefix = `PO-${dd}${mm}${yy}-`;
-
       const orderDateMillis = Date.now();
       const expectedDeliveryMillis = orderDateMillis;
-
       const subtotal = calculateSubtotal();
       const grandTotal = subtotal;
-
-      // 1. Insert Purchase Order with automatic retry on concurrent po_number collision (23505)
       const cleanBranches = selectedBranches.filter(b => !b.toLowerCase().includes('warehouse'));
       const finalBranches = cleanBranches.join(', ');
 
-      let poData: any = null;
-      let lastPoError: any = null;
-      const maxAttempts = 5;
+      const draft: OfflinePurchaseOrderDraft = {
+        userId: currentUser?.id,
+        supplier_id: Number(supplierId),
+        supplier_name: supplierName,
+        order_date_millis: orderDateMillis,
+        expected_delivery_date_millis: expectedDeliveryMillis,
+        subtotal,
+        total_amount: grandTotal,
+        notes,
+        location: finalBranches,
+        department: selectedDepartment.trim(),
+        division: autoDivision || 'Readymade',
+        section: autoSection || 'Main Store',
+        created_by: currentUser?.full_name || currentUser?.username || 'Web Portal',
+        items: lineItems.map((item, idx) => ({
+          inventory_item_id: item.inventory_item_id || null,
+          item_sku: item.item_sku || `ITEM-${idx + 1}`,
+          item_name: item.c3_design?.trim() || '',
+          quantity_ordered: item.quantity_ordered,
+          unit_price: item.unit_price,
+          taxable_amount: item.taxable_amount,
+          photo_uri: item.photo_uri || null,
+          location: item.location || finalBranches,
+          division: item.division || autoDivision || 'Readymade',
+          section: item.section || autoSection || 'Main Store',
+          department: item.department?.trim() || selectedDepartment.trim(),
+          c1_brand: item.c1_brand || '',
+          c2_size: item.c2_size || '',
+          c3_design: item.c3_design?.trim() ? item.c3_design.trim() : null,
+          c4_colour: item.c4_colour || '',
+        })),
+      };
 
-      for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        let nextSeq = 1 + attempt;
-        try {
-          const { data: existingPOs } = await supabase
-            .from('purchase_orders')
-            .select('po_number')
-            .like('po_number', `${prefix}%`);
-
-          if (existingPOs && existingPOs.length > 0) {
-            const numbers = existingPOs.map(p => {
-              const parts = (p.po_number || '').split('-');
-              const seqStr = parts[parts.length - 1];
-              const parsed = parseInt(seqStr, 10);
-              return isNaN(parsed) ? 0 : parsed;
-            });
-            nextSeq = Math.max(...numbers, 0) + 1 + (attempt > 0 ? attempt - 1 : 0);
-          }
-        } catch (err) {
-          console.warn('Could not query existing PO numbers, defaulting sequence', err);
-        }
-
-        const poNumber = `${prefix}${String(nextSeq).padStart(3, '0')}`;
-        const poPayload: Record<string, any> = {
-          po_number: poNumber,
-          supplier_id: Number(supplierId),
-          supplier_name: supplierName,
-          order_date_millis: orderDateMillis,
-          expected_delivery_date_millis: expectedDeliveryMillis,
-          payment_terms: '',
-          status: 'ISSUED',
-          subtotal: subtotal,
-          tax_amount: 0,
-          total_amount: grandTotal,
-          notes: notes,
-          photo_uri: null,
-          location: finalBranches,
-          created_by: currentUser?.full_name || currentUser?.username || 'Web Portal'
-        };
-
-        const { data, error } = await supabase
-          .from('purchase_orders')
-          .insert(poPayload)
-          .select()
-          .single();
-
-        if (!error && data) {
-          poData = data;
-          lastPoError = null;
-          break;
-        }
-
-        lastPoError = error;
-        const isDuplicate =
-          error?.code === '23505' ||
-          String(error?.message || '').toLowerCase().includes('duplicate') ||
-          String(error?.message || '').toLowerCase().includes('unique');
-
-        if (!isDuplicate) {
-          break;
-        }
-      }
-
-      if (lastPoError || !poData) {
-        throw new Error(lastPoError?.message || 'Failed to insert purchase order');
-      }
-
-      // 2. Insert Line Items
-      const itemsToInsert = lineItems.map((item, idx) => ({
-        po_id: poData.id,
-        inventory_item_id: item.inventory_item_id || null,
-        item_sku: item.item_sku || `ITEM-${idx + 1}`,
-        item_name: item.c3_design?.trim() || '',
-        quantity_ordered: item.quantity_ordered,
-        quantity_received: 0,
-        unit_price: item.unit_price,
-        tax_percent: 0,
-        taxable_amount: item.taxable_amount,
-        tax_amount: 0,
-        total_price: item.taxable_amount,
-        photo_uri: item.photo_uri || null,
-        location: item.location || finalBranches,
-        division: item.division || autoDivision || 'Readymade',
-        section: item.section || autoSection || 'Main Store',
-        department: item.department?.trim() || selectedDepartment.trim(),
-        c1_brand: item.c1_brand || '',
-        c2_size: item.c2_size || '',
-        c3_design: item.c3_design?.trim() ? item.c3_design.trim() : null,
-        c4_colour: item.c4_colour || ''
-      }));
-
-      const { error: itemsError } = await supabase
-        .from('po_items')
-        .insert(itemsToInsert);
-
-      if (itemsError) {
-        console.error('Error inserting PO items:', itemsError);
-      }
+      const publishResult = await publishOrQueuePurchaseOrder(draft);
 
       setIsCreateOpen(false);
       setNotes('');
@@ -799,7 +730,20 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           c4_colour: ''
         }
       ]);
-      onRefresh();
+
+      if (publishResult.mode === 'queued') {
+        await onPendingQueueChanged?.();
+        setPoFeedback({
+          type: 'queued',
+          message: `No network: PO saved locally (${publishResult.poNumber}). It will automatically publish with an official unique PO# once internet returns.`
+        });
+      } else {
+        setPoFeedback({
+          type: 'synced',
+          message: `Purchase Order ${publishResult.poNumber} published to server.`
+        });
+        onRefresh();
+      }
     } catch (err: any) {
       alert(`Error creating PO: ${err.message}`);
     } finally {
@@ -807,14 +751,29 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     }
   };
 
-  const handleDeletePO = async (poId: number) => {
+  const handleDeletePO = async (order: PurchaseOrder) => {
+    if (order.is_offline_pending && order.offline_local_id) {
+      if (confirm(`Discard unsynced offline draft ${order.po_number}?`)) {
+        await deletePendingOfflinePO(order.offline_local_id);
+        if (selectedPOForView?.id === order.id) {
+          setSelectedPOForView(null);
+        }
+        await onPendingQueueChanged?.();
+      }
+      return;
+    }
+
     if (!currentUser?.can_delete_po && !currentUser?.is_admin) {
       alert('You do not have permission to delete purchase orders.');
       return;
     }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      alert('Please connect to the internet to delete a published Purchase Order.');
+      return;
+    }
     if (confirm('Are you sure you want to delete this purchase order?')) {
-      await supabase.from('purchase_orders').delete().eq('id', poId);
-      if (selectedPOForView?.id === poId) {
+      await supabase.from('purchase_orders').delete().eq('id', order.id);
+      if (selectedPOForView?.id === order.id) {
         setSelectedPOForView(null);
       }
       onRefresh();
@@ -890,6 +849,25 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           Create New Purchase Order
         </button>
       </div>
+
+      {poFeedback && (
+        <div
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-xs font-semibold ${
+            poFeedback.type === 'queued'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <span>{poFeedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setPoFeedback(null)}
+            className="p-1 rounded-lg hover:bg-black/5 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Filter Tabs, Slicers & Search Bar */}
       <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 space-y-3">
@@ -1005,9 +983,18 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 return (
                   <div key={order.id} className="p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-indigo-600 text-sm">{order.po_number}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                        <span className="font-bold text-indigo-600 text-sm">{order.po_number}</span>
+                        {order.is_offline_pending && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                            Pending Sync
+                          </span>
+                        )}
+                      </div>
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                        order.status === 'ISSUED'
+                        order.is_offline_pending
+                          ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                          : order.status === 'ISSUED'
                           ? 'bg-amber-100 text-amber-800 border border-amber-200'
                           : order.status === 'PARTIALLY_RECEIVED'
                           ? 'bg-blue-100 text-blue-800 border border-blue-200'
@@ -1015,7 +1002,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                           : 'bg-slate-100 text-slate-700'
                       }`}>
-                        {order.status.replace('_', ' ')}
+                        {order.is_offline_pending ? 'SAVED LOCALLY' : order.status.replace('_', ' ')}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -1052,10 +1039,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         <Eye className="w-3.5 h-3.5" />
                         <span>View</span>
                       </button>
-                      {(currentUser?.is_admin || currentUser?.can_delete_po) && (
+                      {(order.is_offline_pending || currentUser?.is_admin || currentUser?.can_delete_po) && (
                         <button
-                          onClick={() => handleDeletePO(order.id)}
-                          title="Delete PO"
+                          onClick={() => handleDeletePO(order)}
+                          title={order.is_offline_pending ? 'Discard Offline Draft' : 'Delete PO'}
                           className="p-1.5 text-rose-500 bg-rose-50 rounded-lg"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1087,7 +1074,14 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   return (
                     <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3.5 px-4 font-bold text-indigo-600 whitespace-nowrap">
-                        {order.po_number}
+                        <div className="flex items-center gap-2">
+                          <span>{order.po_number}</span>
+                          {order.is_offline_pending && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                              Pending Sync
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 font-medium text-slate-800">
                         {order.supplier_name}
@@ -1097,7 +1091,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       </td>
                       <td className="py-3.5 px-4">
                         <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-                          order.status === 'ISSUED'
+                          order.is_offline_pending
+                            ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                            : order.status === 'ISSUED'
                             ? 'bg-amber-100 text-amber-800 border border-amber-200'
                             : order.status === 'PARTIALLY_RECEIVED'
                             ? 'bg-blue-100 text-blue-800 border border-blue-200'
@@ -1105,7 +1101,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                             : 'bg-slate-100 text-slate-700'
                         }`}>
-                          {order.status.replace('_', ' ')}
+                          {order.is_offline_pending ? 'SAVED LOCALLY' : order.status.replace('_', ' ')}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right font-extrabold text-slate-900">
@@ -1134,10 +1130,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           >
                             <Eye className="w-4 h-4" />
                           </button>
-                          {(currentUser?.is_admin || currentUser?.can_delete_po) && (
+                          {(order.is_offline_pending || currentUser?.is_admin || currentUser?.can_delete_po) && (
                             <button
-                              onClick={() => handleDeletePO(order.id)}
-                              title="Delete PO"
+                              onClick={() => handleDeletePO(order)}
+                              title={order.is_offline_pending ? 'Discard Offline Draft' : 'Delete PO'}
                               className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                             >
                               <Trash2 className="w-4 h-4" />

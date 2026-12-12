@@ -133,5 +133,8 @@ export interface PurchaseOrder {
   created_by: string;
   created_at?: string;
   items?: PurchaseOrderItem[];
+  is_offline_pending?: boolean;
+  offline_local_id?: string;
+  offline_sync_error?: string | null;
 }
 
