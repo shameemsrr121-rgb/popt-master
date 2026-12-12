@@ -30,7 +30,7 @@ import { supabase, uploadPoAttachment, fileToOptimizedDataUrl } from '../lib/sup
 import { sharePurchaseOrderOnWhatsApp } from '../lib/whatsappShare';
 import { getStoreHierarchy, getCachedStoreHierarchy } from '../lib/storeHierarchy';
 import { ALL_SIZE_CHART_OPTIONS, calculateSizeCount, computeAutoQuantity } from '../lib/sizeChart';
-import { parsePhotoList, serializePhotoList } from '../lib/photoList';
+import { parsePhotoList } from '../lib/photoList';
 import { CameraCaptureDialog } from './CameraCaptureDialog';
 import { SearchableSupplierSelect, SearchableDepartmentInput } from './SearchableDropdowns';
 
@@ -304,11 +304,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   };
 
   // Line item camera & photo upload state
-  const [activeItemCamera, setActiveItemCamera] = useState<{
-    index: number;
-    mode: 'append' | 'replace';
-    isAddPic: boolean;
-  } | null>(null);
+  const [activeItemCameraIndex, setActiveItemCameraIndex] = useState<number | null>(null);
   const [uploadingIndices, setUploadingIndices] = useState<Record<number, boolean>>({});
   const itemFileInputRef = useRef<HTMLInputElement | null>(null);
   const [targetUploadIndex, setTargetUploadIndex] = useState<number | null>(null);
@@ -318,7 +314,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     colour: string;
     setOption: string;
     costRate: string;
-    isAddPic: boolean;
   } | null>(null);
 
   // Full-size image preview viewer modal
@@ -460,30 +455,75 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const handleSizeRangeChange = (index: number, nextStart: string, nextEnd: string) => {
     const existing = lineItemsRef.current[index];
     const nextSize = formatSizeRange(nextStart, nextEnd);
-    const photoCount = parsePhotoList(existing?.photo_uri).length;
-    const autoQty =
-      photoCount <= 1
-        ? computeAutoQuantity(nextStart, nextEnd, existing?.c4_colour, existing?.c1_brand)
-        : null;
+    const autoQty = computeAutoQuantity(nextStart, nextEnd, existing?.c4_colour, existing?.c1_brand);
     updateLineItem(index, {
       c2_size: nextSize,
       ...(autoQty ? { quantity_ordered: autoQty.totalQty } : {})
     });
   };
 
-  const openCameraForSameItem = (index: number, overrides?: Partial<PurchaseOrderItem>) => {
-    if (overrides) {
-      updateLineItem(index, overrides);
-    }
-    setSnapOptionsModal(null);
-    setActiveItemCamera({ index, mode: 'append', isAddPic: true });
+  const handleColourOrSetChange = (
+    index: number,
+    field: 'c4_colour' | 'c1_brand',
+    value: string
+  ) => {
+    const existing = lineItemsRef.current[index];
+    const [startSize, endSize] = parseSizeRange(existing?.c2_size);
+    const nextColour = field === 'c4_colour' ? value : existing?.c4_colour || '';
+    const nextSet = field === 'c1_brand' ? value : existing?.c1_brand || '';
+    const autoQty = computeAutoQuantity(startSize, endSize, nextColour, nextSet);
+    updateLineItem(index, {
+      [field]: value,
+      ...(autoQty ? { quantity_ordered: autoQty.totalQty } : {})
+    });
   };
 
-  const removeItemPhoto = (index: number, photoIdx: number) => {
-    const current = lineItemsRef.current[index];
-    if (!current) return;
-    const photos = parsePhotoList(current.photo_uri).filter((_, i) => i !== photoIdx);
-    updateLineItem(index, { photo_uri: serializePhotoList(photos) });
+  const openCameraWithNewPicRow = (sourceIndex: number, overrides?: Partial<PurchaseOrderItem>) => {
+    const currentList = lineItemsRef.current;
+    const sourceItem = currentList[sourceIndex];
+    const nextIndex = currentList.length;
+
+    const updatedSource = sourceItem
+      ? computeLineItemTotals({ ...sourceItem, ...overrides })
+      : undefined;
+
+    const [startSize, endSize] = parseSizeRange(updatedSource?.c2_size);
+    const baseQty = computeAutoQuantity(startSize, endSize, '', '')?.totalQty ?? 1;
+    const rateVal = updatedSource ? Number(updatedSource.unit_price) || 0 : 0;
+
+    const newItem: PurchaseOrderItem = computeLineItemTotals({
+      item_sku: `ITEM-${String(nextIndex + 1).padStart(3, '0')}`,
+      item_name: '',
+      quantity_ordered: baseQty,
+      quantity_received: 0,
+      unit_price: rateVal,
+      tax_percent: 0,
+      taxable_amount: baseQty * rateVal,
+      tax_amount: 0,
+      total_price: baseQty * rateVal,
+      location: updatedSource?.location || selectedBranches.join(', '),
+      department: updatedSource?.department || selectedDepartment || '',
+      division: updatedSource?.division || autoDivision || 'Readymade',
+      section: updatedSource?.section || autoSection || 'Main Store',
+      c1_brand: '',
+      c2_size: updatedSource?.c2_size || '',
+      c3_design: '',
+      c4_colour: ''
+    });
+
+    const nextList = [...currentList];
+    if (updatedSource) {
+      nextList[sourceIndex] = updatedSource;
+    }
+    nextList.push(newItem);
+    lineItemsRef.current = nextList;
+    setLineItems(nextList);
+    setSnapOptionsModal(null);
+    setActiveItemCameraIndex(nextIndex);
+  };
+
+  const removeItemPhoto = (index: number) => {
+    updateLineItem(index, { photo_uri: null });
   };
 
   const handleSelectInventoryItem = (index: number, invItem: InventoryItem) => {
@@ -512,63 +552,22 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     }
   };
 
-  const handleCaptureItemPhoto = async (
-    index: number,
-    file: File,
-    previewUrl?: string,
-    mode: 'append' | 'replace' = 'append'
-  ) => {
-    const placeholderUrl = previewUrl || `pending_${Date.now()}_${Math.random()}`;
-    setLineItems((prev) => {
-      if (!prev[index]) return prev;
-      const updated = [...prev];
-      const existing = parsePhotoList(updated[index].photo_uri);
-      const nextPhotos =
-        mode === 'replace' && existing.length > 0
-          ? [placeholderUrl, ...existing.slice(1)]
-          : [...existing, placeholderUrl];
-      updated[index] = computeLineItemTotals({
-        ...updated[index],
-        photo_uri: serializePhotoList(nextPhotos)
-      });
-      return updated;
-    });
-
+  const handleCaptureItemPhoto = async (index: number, file: File, previewUrl?: string) => {
+    if (previewUrl) {
+      updateLineItem(index, { photo_uri: previewUrl });
+    }
     setUploadingIndices((prev) => ({ ...prev, [index]: true }));
     try {
       const uploadedUrl = await uploadPoAttachment(file, `dress_${index + 1}`);
       const finalUrl = uploadedUrl || (await fileToOptimizedDataUrl(file));
       if (finalUrl) {
-        setLineItems((prev) => {
-          if (!prev[index]) return prev;
-          const updated = [...prev];
-          const existing = parsePhotoList(updated[index].photo_uri);
-          const replaced = existing.map((u) => (u === placeholderUrl ? finalUrl : u));
-          if (!replaced.includes(finalUrl)) {
-            replaced.push(finalUrl);
-          }
-          updated[index] = computeLineItemTotals({
-            ...updated[index],
-            photo_uri: serializePhotoList(replaced)
-          });
-          return updated;
-        });
+        updateLineItem(index, { photo_uri: finalUrl });
       }
     } catch (err: any) {
       console.error('Error uploading line item photo, applying fallback:', err);
       try {
         const fallbackDataUrl = await fileToOptimizedDataUrl(file);
-        setLineItems((prev) => {
-          if (!prev[index]) return prev;
-          const updated = [...prev];
-          const existing = parsePhotoList(updated[index].photo_uri);
-          const replaced = existing.map((u) => (u === placeholderUrl ? fallbackDataUrl : u));
-          updated[index] = computeLineItemTotals({
-            ...updated[index],
-            photo_uri: serializePhotoList(replaced)
-          });
-          return updated;
-        });
+        updateLineItem(index, { photo_uri: fallbackDataUrl });
       } catch {
         alert('Error processing item photo.');
       }
@@ -1334,13 +1333,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                 </div>
 
-                {/* Mobile Card Layout: Start & End Size -> Snap -> Design -> Qty -> Rate */}
+                {/* Mobile Card Layout: Start & End Size -> Snap -> Colour & Set -> Design -> Qty & Rate */}
                 <div className="md:hidden space-y-3">
                   {lineItems.map((item, idx) => {
                     const isThisItemUploading = !!uploadingIndices[idx];
                     const [startSize, endSize] = parseSizeRange(item.c2_size);
                     const sizeCount = calculateSizeCount(startSize, endSize);
-                    const itemPhotos = parsePhotoList(item.photo_uri);
 
                     return (
                       <div key={idx} className="bg-white border border-slate-200 rounded-2xl p-3 space-y-3 shadow-2xs">
@@ -1393,42 +1391,38 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           </div>
                         </div>
 
-                        {/* 2. Snap / Upload Photo Option (supports multiple photos for the same item + Colour & Set tags) */}
+                        {/* 2. Snap / Upload Photo Option (1 pic per row + small + to add new pic row with same size) */}
                         <div className="space-y-1.5">
                           <label className="block text-[11px] font-semibold text-slate-600">Snap / Photo</label>
                           <div className="flex items-center gap-2 flex-wrap">
-                            {itemPhotos.map((photoUrl, pIdx) => (
-                              <div key={`${pIdx}-${photoUrl.slice(0, 24)}`} className="relative w-12 h-12 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                            {isThisItemUploading ? (
+                              <div className="w-14 h-14 shrink-0 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex items-center justify-center text-indigo-600">
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              </div>
+                            ) : item.photo_uri ? (
+                              <div className="relative w-14 h-14 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
                                 <img
-                                  src={photoUrl}
-                                  alt={`Item ${idx + 1} photo ${pIdx + 1}`}
+                                  src={item.photo_uri}
+                                  alt={`Item ${idx + 1}`}
                                   loading="lazy"
                                   decoding="async"
                                   className="w-full h-full object-cover"
-                                  onClick={() => setViewingImageModalUrl({ url: photoUrl, title: item.c3_design || `Product #${idx + 1} (${pIdx + 1})` })}
+                                  onClick={() => setViewingImageModalUrl({ url: item.photo_uri!, title: item.c3_design || `Product #${idx + 1}` })}
                                 />
                                 <button
                                   type="button"
-                                  onClick={() => removeItemPhoto(idx, pIdx)}
+                                  onClick={() => removeItemPhoto(idx)}
                                   className="absolute top-0.5 right-0.5 p-0.5 rounded bg-white/90 text-rose-600"
                                   title="Remove this photo"
                                 >
                                   <X className="w-3 h-3" />
                                 </button>
                               </div>
-                            ))}
-
-                            {isThisItemUploading && (
-                              <div className="w-12 h-12 shrink-0 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex items-center justify-center text-indigo-600">
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                              </div>
-                            )}
-
-                            {itemPhotos.length === 0 && !isThisItemUploading && (
+                            ) : (
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => setActiveItemCamera({ index: idx, mode: 'append', isAddPic: false })}
+                                  onClick={() => setActiveItemCameraIndex(idx)}
                                   className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-200"
                                 >
                                   <Camera className="w-3.5 h-3.5" />
@@ -1445,13 +1439,13 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               </div>
                             )}
 
-                            {itemPhotos.length > 0 && (
+                            {item.photo_uri && (
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => openCameraForSameItem(idx)}
-                                  title="Add another pic for this item"
-                                  aria-label="Add another pic for this item"
+                                  onClick={() => openCameraWithNewPicRow(idx)}
+                                  title="Add another pic (new row, same size & rate)"
+                                  aria-label="Add another pic row"
                                   className="w-7 h-7 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-xs transition-transform active:scale-95"
                                 >
                                   <Plus className="w-4 h-4" />
@@ -1461,38 +1455,46 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                   onClick={() =>
                                     setSnapOptionsModal({
                                       index: idx,
-                                      previewUrl: itemPhotos[itemPhotos.length - 1],
+                                      previewUrl: item.photo_uri!,
                                       colour: item.c4_colour || '',
                                       setOption: item.c1_brand || '',
-                                      costRate: item.unit_price ? String(item.unit_price) : '',
-                                      isAddPic: false
+                                      costRate: item.unit_price ? String(item.unit_price) : ''
                                     })
                                   }
                                   className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 text-[11px] font-semibold transition-colors"
                                 >
-                                  {item.c4_colour || item.c1_brand ? 'Edit Details' : '+ Details'}
+                                  Snap Options
                                 </button>
                               </div>
                             )}
                           </div>
-
-                          {(item.c4_colour || item.c1_brand) && (
-                            <div className="flex flex-wrap gap-1.5 pt-0.5">
-                              {item.c4_colour && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-semibold">
-                                  Colour: {item.c4_colour}
-                                </span>
-                              )}
-                              {item.c1_brand && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
-                                  Set: {item.c1_brand}
-                                </span>
-                              )}
-                            </div>
-                          )}
                         </div>
 
-                        {/* 3. Design, Qty, Rate */}
+                        {/* 3. Colour & Set (Visible and editable right in the form) */}
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Colour</label>
+                            <input
+                              type="text"
+                              placeholder="e.g. 2 or Red"
+                              value={item.c4_colour || ''}
+                              onChange={(e) => handleColourOrSetChange(idx, 'c4_colour', e.target.value)}
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Set</label>
+                            <input
+                              type="text"
+                              placeholder="e.g. 2 or Full Set"
+                              value={item.c1_brand || ''}
+                              onChange={(e) => handleColourOrSetChange(idx, 'c1_brand', e.target.value)}
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        {/* 4. Design, Qty, Cost Rate */}
                         <div className="space-y-2.5">
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Design</label>
@@ -1521,7 +1523,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             </div>
 
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Rate (₹)</label>
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Cost Rate (₹)</label>
                               <input
                                 type="number"
                                 inputMode="decimal"
@@ -1540,16 +1542,18 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   })}
                 </div>
 
-                {/* Desktop Table Layout: Start & End Size -> Pic (Snap) -> Design -> Qty -> Rate */}
+                {/* Desktop Table Layout: Start & End Size -> Pic (Snap) -> Colour -> Set -> Design -> Qty -> Cost Rate */}
                 <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
                       <tr>
-                        <th className="p-3 w-40 min-w-[150px]">Start &amp; End Size</th>
-                        <th className="p-3 w-44 min-w-[160px]">Snap / Pic</th>
-                        <th className="p-3 min-w-[150px]">Design</th>
-                        <th className="p-3 w-24 min-w-[80px]">Qty *</th>
-                        <th className="p-3 w-32 min-w-[110px]">Rate (₹)</th>
+                        <th className="p-3 w-36 min-w-[140px]">Start &amp; End Size</th>
+                        <th className="p-3 w-28 min-w-[115px]">Snap / Pic</th>
+                        <th className="p-3 w-24 min-w-[90px]">Colour</th>
+                        <th className="p-3 w-24 min-w-[90px]">Set</th>
+                        <th className="p-3 min-w-[120px]">Design</th>
+                        <th className="p-3 w-20 min-w-[72px]">Qty *</th>
+                        <th className="p-3 w-28 min-w-[100px]">Cost Rate (₹)</th>
                         <th className="p-3 w-10"></th>
                       </tr>
                     </thead>
@@ -1558,7 +1562,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         const isThisItemUploading = !!uploadingIndices[idx];
                         const [startSize, endSize] = parseSizeRange(item.c2_size);
                         const sizeCount = calculateSizeCount(startSize, endSize);
-                        const itemPhotos = parsePhotoList(item.photo_uri);
 
                         return (
                           <tr key={idx} className="hover:bg-slate-50/50 align-top">
@@ -1592,118 +1595,108 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               </div>
                             </td>
 
-                            {/* 2. Dress / Item Photo Column (supports multiple photos for the same item + optional Colour & Set) */}
+                            {/* 2. Dress / Item Photo Column (1 pic per row + small + to add new pic row) */}
                             <td className="p-2">
-                              <div className="space-y-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {itemPhotos.map((photoUrl, pIdx) => (
-                                    <div key={`${pIdx}-${photoUrl.slice(0, 24)}`} className="relative group w-12 h-12 rounded-xl overflow-hidden border border-slate-200 shadow-xs bg-slate-50">
-                                      <img
-                                        src={photoUrl}
-                                        alt={`${item.item_name || 'Dress'} ${pIdx + 1}`}
-                                        loading="lazy"
-                                        decoding="async"
-                                        className="w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform"
-                                        onClick={() => setViewingImageModalUrl({ url: photoUrl, title: item.c3_design || `Product #${idx + 1} (${pIdx + 1})` })}
-                                      />
-                                      <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1 p-0.5">
-                                        <button
-                                          type="button"
-                                          title="View Fullsize"
-                                          onClick={() => setViewingImageModalUrl({ url: photoUrl, title: item.c3_design || `Product #${idx + 1} (${pIdx + 1})` })}
-                                          className="p-1 rounded bg-white/90 hover:bg-white text-slate-800 shadow-xs"
-                                        >
-                                          <ZoomIn className="w-2.5 h-2.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          title="Remove Photo"
-                                          onClick={() => removeItemPhoto(idx, pIdx)}
-                                          className="p-1 rounded bg-white/90 hover:bg-white text-rose-600 shadow-xs"
-                                        >
-                                          <X className="w-2.5 h-2.5" />
-                                        </button>
-                                      </div>
-                                    </div>
-                                  ))}
-
-                                  {isThisItemUploading && (
-                                    <div className="w-12 h-12 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex flex-col items-center justify-center text-indigo-600 gap-0.5">
-                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                      <span className="text-[8px] font-semibold">Saving</span>
-                                    </div>
-                                  )}
-
-                                  {itemPhotos.length > 0 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => openCameraForSameItem(idx)}
-                                      title="Add another pic for this item"
-                                      aria-label="Add another pic for this item"
-                                      className="w-6 h-6 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white inline-flex items-center justify-center shadow-2xs"
-                                    >
-                                      <Plus className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
+                              {isThisItemUploading ? (
+                                <div className="w-12 h-12 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex flex-col items-center justify-center text-indigo-600 gap-0.5">
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span className="text-[8px] font-semibold">Saving</span>
                                 </div>
-
-                                {itemPhotos.length === 0 && !isThisItemUploading && (
-                                  <div className="flex flex-col gap-1 w-16">
-                                    <button
-                                      type="button"
-                                      onClick={() => setActiveItemCamera({ index: idx, mode: 'append', isAddPic: false })}
-                                      title="Snap live camera photo of this dress"
-                                      className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold border border-indigo-200/80 transition-colors shadow-2xs"
-                                    >
-                                      <Camera className="w-3 h-3 shrink-0" />
-                                      <span>Snap</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleTriggerItemFileInput(idx)}
-                                      title="Upload picture from gallery / file"
-                                      className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-slate-600 text-[9px] font-medium border border-slate-200 transition-colors"
-                                    >
-                                      <Upload className="w-2.5 h-2.5 shrink-0" />
-                                      <span>Upload</span>
-                                    </button>
+                              ) : item.photo_uri ? (
+                                <div className="flex items-center gap-1.5">
+                                  <div className="relative group w-12 h-12 rounded-xl overflow-hidden border border-slate-200 shadow-xs bg-slate-50 shrink-0">
+                                    <img
+                                      src={item.photo_uri}
+                                      alt={item.item_name || `Product #${idx + 1}`}
+                                      loading="lazy"
+                                      decoding="async"
+                                      className="w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform"
+                                      onClick={() => setViewingImageModalUrl({ url: item.photo_uri!, title: item.c3_design || `Product #${idx + 1}` })}
+                                    />
+                                    <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1 p-0.5">
+                                      <button
+                                        type="button"
+                                        title="View Fullsize"
+                                        onClick={() => setViewingImageModalUrl({ url: item.photo_uri!, title: item.c3_design || `Product #${idx + 1}` })}
+                                        className="p-1 rounded bg-white/90 hover:bg-white text-slate-800 shadow-xs"
+                                      >
+                                        <ZoomIn className="w-2.5 h-2.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title="Retake Photo"
+                                        onClick={() => setActiveItemCameraIndex(idx)}
+                                        className="p-1 rounded bg-white/90 hover:bg-white text-indigo-600 shadow-xs"
+                                      >
+                                        <Camera className="w-2.5 h-2.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title="Remove Photo"
+                                        onClick={() => removeItemPhoto(idx)}
+                                        className="p-1 rounded bg-white/90 hover:bg-white text-rose-600 shadow-xs"
+                                      >
+                                        <X className="w-2.5 h-2.5" />
+                                      </button>
+                                    </div>
                                   </div>
-                                )}
-
-                                {itemPhotos.length > 0 && (
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    {item.c4_colour && (
-                                      <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[9px] font-semibold">
-                                        {item.c4_colour}
-                                      </span>
-                                    )}
-                                    {item.c1_brand && (
-                                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-semibold">
-                                        Set: {item.c1_brand}
-                                      </span>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setSnapOptionsModal({
-                                          index: idx,
-                                          previewUrl: itemPhotos[itemPhotos.length - 1],
-                                          colour: item.c4_colour || '',
-                                          setOption: item.c1_brand || '',
-                                          costRate: item.unit_price ? String(item.unit_price) : '',
-                                          isAddPic: false
-                                        })
-                                      }
-                                      className="text-[9px] font-semibold text-indigo-600 hover:underline"
-                                    >
-                                      {item.c4_colour || item.c1_brand ? 'Edit' : '+ Details'}
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => openCameraWithNewPicRow(idx)}
+                                    title="Add another pic (new row, same size & rate)"
+                                    aria-label="Add another pic row"
+                                    className="w-6 h-6 shrink-0 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white inline-flex items-center justify-center shadow-2xs"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex flex-col gap-1 w-16">
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveItemCameraIndex(idx)}
+                                    title="Snap live camera photo of this dress"
+                                    className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold border border-indigo-200/80 transition-colors shadow-2xs"
+                                  >
+                                    <Camera className="w-3 h-3 shrink-0" />
+                                    <span>Snap</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTriggerItemFileInput(idx)}
+                                    title="Upload picture from gallery / file"
+                                    className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-slate-600 text-[9px] font-medium border border-slate-200 transition-colors"
+                                  >
+                                    <Upload className="w-2.5 h-2.5 shrink-0" />
+                                    <span>Upload</span>
+                                  </button>
+                                </div>
+                              )}
                             </td>
 
-                            {/* 3. Design */}
+                            {/* 3. Colour */}
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                placeholder="e.g. 2, Red"
+                                value={item.c4_colour || ''}
+                                onChange={(e) => handleColourOrSetChange(idx, 'c4_colour', e.target.value)}
+                                className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                              />
+                            </td>
+
+                            {/* 4. Set */}
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                placeholder="e.g. 2, Set"
+                                value={item.c1_brand || ''}
+                                onChange={(e) => handleColourOrSetChange(idx, 'c1_brand', e.target.value)}
+                                className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                              />
+                            </td>
+
+                            {/* 5. Design */}
                             <td className="p-2">
                               <input
                                 type="text"
@@ -1714,7 +1707,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               />
                             </td>
 
-                            {/* 4. Qty (Mandatory) */}
+                            {/* 6. Qty (Mandatory) */}
                             <td className="p-2">
                               <input
                                 type="number"
@@ -1727,7 +1720,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               />
                             </td>
 
-                            {/* 5. Rate / Amount */}
+                            {/* 7. Cost Rate / Amount */}
                             <td className="p-2">
                               <input
                                 type="number"
@@ -1962,183 +1955,112 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </div>
               )}
 
-              {/* Mobile Card View for PO Detail Items (prevents horizontal overflow) */}
-              <div className="md:hidden space-y-2.5">
-                {selectedPOForView.items && selectedPOForView.items.length > 0 ? (
-                  selectedPOForView.items.map((item, idx) => {
-                    const displayPhotos = parsePhotoList(
+              {/* Separate row per pic with large photo and details below (Mobile & Print friendly) */}
+              <div className="space-y-3">
+                {selectedPOForView.items && selectedPOForView.items.length > 0 ? (() => {
+                  const expandedRows = selectedPOForView.items.flatMap((item) => {
+                    const photos = parsePhotoList(
                       item.photo_uri || (selectedPOForView.items?.length === 1 ? selectedPOForView.photo_uri : null)
                     );
+                    if (photos.length <= 1) {
+                      return [{ item, photoUrl: photos[0] || null }];
+                    }
+                    return photos.map((photoUrl) => ({ item, photoUrl }));
+                  });
+
+                  return expandedRows.map(({ item, photoUrl }, rowIdx) => {
+                    const designLabel =
+                      item.c3_design?.trim() ||
+                      (item.item_name &&
+                      !['cotton fabric roll', 'general', 'item'].includes(item.item_name.trim().toLowerCase()) &&
+                      !/^item #\d+$/i.test(item.item_name.trim())
+                        ? item.item_name
+                        : '—');
+                    const rowTotal = Number(item.quantity_ordered || 0) * Number(item.unit_price || 0);
+
                     return (
-                      <div key={idx} className="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
-                        <div className="flex items-start gap-2.5">
-                          {displayPhotos.length > 0 ? (
-                            <div className="flex flex-wrap gap-1 shrink-0 max-w-[112px]">
-                              {displayPhotos.map((photoUrl, pIdx) => (
-                                <img
-                                  key={`${pIdx}-${photoUrl.slice(0, 20)}`}
-                                  src={photoUrl}
-                                  alt={`${item.c3_design || item.item_name} ${pIdx + 1}`}
-                                  loading="lazy"
-                                  decoding="async"
-                                  onClick={() => setViewingImageModalUrl({ url: photoUrl, title: item.c3_design || item.item_name })}
-                                  className="w-12 h-12 shrink-0 object-cover rounded-lg border border-slate-200"
-                                />
-                              ))}
-                            </div>
-                          ) : (
-                            <div className="w-12 h-12 shrink-0 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300">
-                              <ImageIcon className="w-4 h-4" />
-                            </div>
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="font-bold text-slate-900 text-xs break-words">
-                              {item.c3_design?.trim() ||
-                                (item.item_name &&
-                                !['cotton fabric roll', 'general', 'item'].includes(item.item_name.trim().toLowerCase()) &&
-                                !/^item #\d+$/i.test(item.item_name.trim())
-                                  ? item.item_name
-                                  : '—')}
-                            </div>
-                            {item.c2_size && (
-                              <div className="text-[11px] text-slate-500">Size: {item.c2_size}</div>
-                            )}
-                            {(item.c4_colour || item.c1_brand) && (
-                              <div className="flex flex-wrap gap-1 mt-0.5">
-                                {item.c4_colour && (
-                                  <span className="inline-block text-[10px] text-violet-700 bg-violet-50 px-1.5 py-0.5 rounded border border-violet-200">
-                                    Colour: {item.c4_colour}
-                                  </span>
-                                )}
-                                {item.c1_brand && (
-                                  <span className="inline-block text-[10px] text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                                    Set: {item.c1_brand}
-                                  </span>
-                                )}
-                              </div>
-                            )}
+                      <div
+                        key={rowIdx}
+                        className="p-3.5 sm:p-4 bg-white border border-slate-200 rounded-2xl space-y-3 break-inside-avoid shadow-2xs"
+                      >
+                        {/* Row header */}
+                        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-bold shrink-0">
+                              #{rowIdx + 1}
+                            </span>
+                            <span className="font-bold text-slate-900 text-sm truncate">
+                              {designLabel}
+                            </span>
                             {((item.department && item.department.toLowerCase() !== 'general') || item.division) && (
-                              <span className="inline-block mt-0.5 text-[10px] text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100">
+                              <span className="text-[11px] text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100 shrink-0">
                                 {item.department && item.department.toLowerCase() !== 'general' ? item.department : ''}{' '}
                                 {item.division ? `(${item.division})` : ''}
                               </span>
                             )}
                           </div>
+                          <span className="text-sm font-extrabold text-slate-900 shrink-0">
+                            ₹{rowTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
                         </div>
-                        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] pt-2 border-t border-slate-100">
-                          <div className="text-slate-500">Qty: <span className="font-bold text-slate-800">{item.quantity_ordered}</span></div>
-                          <div className="text-right text-slate-500">Rate: <span className="font-semibold text-slate-800">₹{Number(item.unit_price).toFixed(2)}</span></div>
-                        </div>
-                        <div className="flex justify-between items-center pt-1.5 border-t border-slate-100 text-xs font-bold text-slate-900">
-                          <span>Approx. Item Total</span>
-                          <span>₹{(Number(item.quantity_ordered || 0) * Number(item.unit_price || 0)).toFixed(2)}</span>
+
+                        {/* Large Photo */}
+                        {photoUrl ? (
+                          <div className="flex justify-center bg-slate-50 rounded-xl p-2 border border-slate-100">
+                            <img
+                              src={photoUrl}
+                              alt={`${designLabel} ${rowIdx + 1}`}
+                              loading="lazy"
+                              decoding="async"
+                              onClick={() => setViewingImageModalUrl({ url: photoUrl, title: designLabel })}
+                              className="w-44 h-44 sm:w-56 sm:h-56 object-contain rounded-xl cursor-pointer hover:opacity-95"
+                            />
+                          </div>
+                        ) : (
+                          <div className="flex justify-center bg-slate-50 rounded-xl p-4 border border-dashed border-slate-200 text-slate-300">
+                            <ImageIcon className="w-8 h-8" />
+                          </div>
+                        )}
+
+                        {/* Details directly below the pic */}
+                        <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+                          <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                            <div className="text-[10px] uppercase font-bold text-slate-400">Size</div>
+                            <div className="font-bold text-slate-800">{item.c2_size || '—'}</div>
+                          </div>
+                          <div className="bg-violet-50/70 rounded-lg px-2.5 py-1.5 border border-violet-100">
+                            <div className="text-[10px] uppercase font-bold text-violet-500">Colour</div>
+                            <div className="font-bold text-violet-900">{item.c4_colour || '—'}</div>
+                          </div>
+                          <div className="bg-amber-50/70 rounded-lg px-2.5 py-1.5 border border-amber-100">
+                            <div className="text-[10px] uppercase font-bold text-amber-600">Set</div>
+                            <div className="font-bold text-amber-900">{item.c1_brand || '—'}</div>
+                          </div>
+                          <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                            <div className="text-[10px] uppercase font-bold text-slate-400">Qty</div>
+                            <div className="font-extrabold text-slate-900">{item.quantity_ordered} pcs</div>
+                          </div>
+                          <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                            <div className="text-[10px] uppercase font-bold text-slate-400">Cost Rate</div>
+                            <div className="font-bold text-slate-800">₹{Number(item.unit_price).toFixed(2)}</div>
+                          </div>
+                          <div className="bg-indigo-50/70 rounded-lg px-2.5 py-1.5 border border-indigo-100">
+                            <div className="text-[10px] uppercase font-bold text-indigo-500">Approx. Total</div>
+                            <div className="font-extrabold text-indigo-900">₹{rowTotal.toFixed(2)}</div>
+                          </div>
                         </div>
                       </div>
                     );
-                  })
-                ) : (
+                  });
+                })() : (
                   <div className="p-3 bg-white border border-slate-200 rounded-xl text-xs space-y-1">
                     <div className="font-semibold text-slate-800">Standard Purchase Order Items</div>
                     <div className="flex justify-between font-bold text-slate-900 pt-1">
                       <span>Total</span>
-                      <span>₹{Number(selectedPOForView.total_amount).toFixed(2)}</span>
+                      <span>₹{Number(selectedPOForView.subtotal || selectedPOForView.total_amount).toFixed(2)}</span>
                     </div>
                   </div>
                 )}
-              </div>
-
-              {/* Desktop / Print Items Table */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left text-xs border border-slate-200 rounded-xl overflow-hidden">
-                  <thead className="bg-slate-100 font-bold text-slate-700">
-                    <tr>
-                      <th className="p-2.5 w-20 text-center">Photo</th>
-                      <th className="p-2.5">Design / Item</th>
-                      <th className="p-2.5 text-center">Qty</th>
-                      <th className="p-2.5 text-right">Unit Price</th>
-                      <th className="p-2.5 text-right">Approx. Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {selectedPOForView.items && selectedPOForView.items.length > 0 ? (
-                      selectedPOForView.items.map((item, idx) => {
-                        const displayPhotos = parsePhotoList(
-                          item.photo_uri || (selectedPOForView.items?.length === 1 ? selectedPOForView.photo_uri : null)
-                        );
-                        return (
-                          <tr key={idx} className="align-middle">
-                            <td className="p-2 text-center">
-                              {displayPhotos.length > 0 ? (
-                                <div className="flex flex-wrap items-center justify-center gap-1">
-                                  {displayPhotos.map((photoUrl, pIdx) => (
-                                    <img
-                                      key={`${pIdx}-${photoUrl.slice(0, 20)}`}
-                                      src={photoUrl}
-                                      alt={`${item.item_name} ${pIdx + 1}`}
-                                      loading="lazy"
-                                      decoding="async"
-                                      onClick={() => setViewingImageModalUrl({ url: photoUrl, title: item.item_name })}
-                                      className="w-11 h-11 object-cover rounded-lg border border-slate-200 shadow-2xs cursor-pointer hover:opacity-90"
-                                    />
-                                  ))}
-                                </div>
-                              ) : (
-                                <div className="w-11 h-11 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300 mx-auto">
-                                  <ImageIcon className="w-4 h-4" />
-                                </div>
-                              )}
-                            </td>
-                            <td className="p-2.5">
-                              <span className="font-semibold text-slate-900">
-                                {item.c3_design?.trim() ||
-                                  (item.item_name &&
-                                  !['cotton fabric roll', 'general', 'item'].includes(item.item_name.trim().toLowerCase()) &&
-                                  !/^item #\d+$/i.test(item.item_name.trim())
-                                    ? item.item_name
-                                    : '—')}
-                              </span>
-                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                                {item.c2_size && (
-                                  <span className="inline-block text-[10px] text-slate-500 font-medium">
-                                    Size: {item.c2_size}
-                                  </span>
-                                )}
-                                {item.c4_colour && (
-                                  <span className="inline-block text-[10px] text-violet-700 bg-violet-50 px-1 py-0.2 rounded border border-violet-200 font-medium">
-                                    Colour: {item.c4_colour}
-                                  </span>
-                                )}
-                                {item.c1_brand && (
-                                  <span className="inline-block text-[10px] text-amber-800 bg-amber-50 px-1 py-0.2 rounded border border-amber-200 font-medium">
-                                    Set: {item.c1_brand}
-                                  </span>
-                                )}
-                                {(item.department || item.division) && (
-                                  <span className="inline-block text-[10px] text-indigo-600 bg-indigo-50 px-1 py-0.2 rounded border border-indigo-100">
-                                    {item.department} {item.division ? `(${item.division})` : ''}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="p-2.5 text-center font-bold">{item.quantity_ordered}</td>
-                            <td className="p-2.5 text-right">₹{Number(item.unit_price).toFixed(2)}</td>
-                            <td className="p-2.5 text-right font-bold">₹{(Number(item.quantity_ordered || 0) * Number(item.unit_price || 0)).toFixed(2)}</td>
-                          </tr>
-                        );
-                      })
-                    ) : (
-                      <tr>
-                        <td className="p-2 text-center text-slate-300">
-                          <ImageIcon className="w-4 h-4 mx-auto" />
-                        </td>
-                        <td className="p-2.5 font-medium">Standard Purchase Order Items</td>
-                        <td className="p-2.5 text-center font-bold">1</td>
-                        <td className="p-2.5 text-right">₹{Number(selectedPOForView.subtotal || selectedPOForView.total_amount).toFixed(2)}</td>
-                        <td className="p-2.5 text-right font-bold">₹{Number(selectedPOForView.subtotal || selectedPOForView.total_amount).toFixed(2)}</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
               </div>
 
               {/* Approximate Grand Total Summary (no tax value) */}
@@ -2180,29 +2102,30 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       )}
 
       {/* Live Camera Viewfinder Dialog for Individual Dress / Line Item */}
-      {activeItemCamera !== null && (
+      {activeItemCameraIndex !== null && (
         <CameraCaptureDialog
           isOpen={true}
-          onClose={() => setActiveItemCamera(null)}
-          title={`Snap Dress Photo: ${lineItems[activeItemCamera.index]?.item_name || `Product #${activeItemCamera.index + 1}`}`}
+          onClose={() => setActiveItemCameraIndex(null)}
+          title={`Snap Dress Photo: ${lineItems[activeItemCameraIndex]?.item_name || `Product #${activeItemCameraIndex + 1}`}`}
           onPhotoCaptured={(file, previewUrl) => {
-            const { index: idx, mode, isAddPic } = activeItemCamera;
-            setActiveItemCamera(null);
-            const existingItem = lineItemsRef.current[idx];
-            setSnapOptionsModal({
-              index: idx,
-              previewUrl,
-              colour: isAddPic ? '' : existingItem?.c4_colour || '',
-              setOption: isAddPic ? '' : existingItem?.c1_brand || '',
-              costRate: existingItem?.unit_price ? String(existingItem.unit_price) : '',
-              isAddPic
-            });
-            void handleCaptureItemPhoto(idx, file, previewUrl, mode);
+            const idx = activeItemCameraIndex;
+            setActiveItemCameraIndex(null);
+            if (idx !== null) {
+              const existingItem = lineItemsRef.current[idx];
+              setSnapOptionsModal({
+                index: idx,
+                previewUrl,
+                colour: existingItem?.c4_colour || '',
+                setOption: existingItem?.c1_brand || '',
+                costRate: existingItem?.unit_price ? String(existingItem.unit_price) : ''
+              });
+              void handleCaptureItemPhoto(idx, file, previewUrl);
+            }
           }}
         />
       )}
 
-      {/* Optional Colour, Set, Cost Rate & Add Another Pic (same item) Dialog */}
+      {/* Optional Colour, Set, Cost Rate & Add Other Pic (new row) Dialog */}
       {snapOptionsModal && (() => {
         const modalItem = lineItems[snapOptionsModal.index];
         const [modalStartSize, modalEndSize] = parseSizeRange(modalItem?.c2_size);
@@ -2212,37 +2135,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           snapOptionsModal.colour,
           snapOptionsModal.setOption
         );
-        const existingQty = Number(modalItem?.quantity_ordered) || 0;
-        const addedQty = modalAutoQty ? modalAutoQty.totalQty : 0;
-        const combinedQty = snapOptionsModal.isAddPic ? existingQty + addedQty : addedQty;
-        const modalPhotos = parsePhotoList(modalItem?.photo_uri);
-        const displayThumbs = modalPhotos.length > 0 ? modalPhotos : [snapOptionsModal.previewUrl];
-
-        const mergeValue = (existingVal?: string, nextVal?: string) => {
-          const prev = (existingVal || '').trim();
-          const next = (nextVal || '').trim();
-          if (!next) return prev;
-          if (!prev) return next;
-          return `${prev}, ${next}`;
-        };
 
         const buildItemUpdates = (): Partial<PurchaseOrderItem> => {
           const parsedRate =
-            snapOptionsModal.costRate.trim() === ''
-              ? snapOptionsModal.isAddPic
-                ? Number(modalItem?.unit_price) || 0
-                : 0
-              : Number(snapOptionsModal.costRate) || 0;
-
-          if (snapOptionsModal.isAddPic) {
-            return {
-              c4_colour: mergeValue(modalItem?.c4_colour, snapOptionsModal.colour),
-              c1_brand: mergeValue(modalItem?.c1_brand, snapOptionsModal.setOption),
-              unit_price: parsedRate,
-              ...(modalAutoQty ? { quantity_ordered: existingQty + addedQty } : {})
-            };
-          }
-
+            snapOptionsModal.costRate.trim() === '' ? 0 : Number(snapOptionsModal.costRate) || 0;
           return {
             c4_colour: snapOptionsModal.colour.trim(),
             c1_brand: snapOptionsModal.setOption.trim(),
@@ -2261,22 +2157,15 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="flex items-center gap-1 overflow-x-auto max-w-[140px]">
-                    {displayThumbs.map((thumb, tIdx) => (
-                      <img
-                        key={`${tIdx}-${thumb.slice(0, 20)}`}
-                        src={thumb}
-                        alt={`Snapped ${tIdx + 1}`}
-                        className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
-                      />
-                    ))}
-                  </div>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img
+                    src={snapOptionsModal.previewUrl}
+                    alt="Snapped dress"
+                    className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
+                  />
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold text-slate-900">Photo Details (Optional)</h3>
-                    <p className="text-[11px] text-slate-500">
-                      Product #{snapOptionsModal.index + 1} ({displayThumbs.length} {displayThumbs.length === 1 ? 'pic' : 'pics'})
-                    </p>
+                    <p className="text-[11px] text-slate-500">Product #{snapOptionsModal.index + 1}</p>
                   </div>
                 </div>
                 <button
@@ -2376,27 +2265,25 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 {modalAutoQty && (
                   <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-semibold flex items-center justify-between gap-2">
                     <span>
-                      {snapOptionsModal.isAddPic
-                        ? `+ Add Pic (${modalAutoQty.sizeCount} × ${modalAutoQty.colourCount} × ${modalAutoQty.setCount} = +${addedQty}, Prev: ${existingQty})`
-                        : `Auto Qty (${modalAutoQty.sizeCount} ${modalAutoQty.sizeCount === 1 ? 'size' : 'sizes'} × ${modalAutoQty.colourCount} colour × ${modalAutoQty.setCount} set)`}
+                      Auto Qty ({modalAutoQty.sizeCount} {modalAutoQty.sizeCount === 1 ? 'size' : 'sizes'} × {modalAutoQty.colourCount} colour × {modalAutoQty.setCount} set)
                     </span>
                     <span className="text-xs font-extrabold text-emerald-900 shrink-0">
-                      {combinedQty} pcs
+                      {modalAutoQty.totalQty} pcs
                     </span>
                   </div>
                 )}
 
-                {/* Third option: Small + button to add another photo for THIS SAME product */}
+                {/* Third option: Small + button to add another pic as a new row with the same common size & rate */}
                 <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80">
                   <div className="min-w-0 pr-2">
                     <div className="text-xs font-semibold text-slate-700">Add other pic</div>
-                    <div className="text-[10px] text-slate-400">Add another photo for this item</div>
+                    <div className="text-[10px] text-slate-400">New row with same size &amp; dept</div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => openCameraForSameItem(snapOptionsModal.index, buildItemUpdates())}
-                    title="Add another photo for this item"
-                    aria-label="Add another photo for this item"
+                    onClick={() => openCameraWithNewPicRow(snapOptionsModal.index, buildItemUpdates())}
+                    title="Add other pic (new row with same size & dept)"
+                    aria-label="Add other pic in new row"
                     className="w-7 h-7 shrink-0 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-xs transition-transform active:scale-95"
                   >
                     <Plus className="w-4 h-4" />

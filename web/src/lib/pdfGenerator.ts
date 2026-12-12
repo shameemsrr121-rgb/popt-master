@@ -2,15 +2,14 @@ import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import { PurchaseOrder, Supplier, CompanyProfile } from '../types';
-import { getPrimaryPhoto } from './photoList';
+import { PurchaseOrder, PurchaseOrderItem, Supplier, CompanyProfile } from '../types';
+import { parsePhotoList } from './photoList';
 
 const imageCache = new Map<string, Promise<string | null>>();
 
 /**
- * Downscales any image (Blob or data URL) to a compact JPEG thumbnail (max 180px)
- * so jsPDF embeds it as 'JPEG' in milliseconds without bloating memory on mobile.
+ * Downscales any image (Blob or data URL) to a sharp JPEG (max 480px)
+ * so jsPDF renders large mobile-readable item photos cleanly without memory bloat.
  */
 async function toCompactPdfJpeg(sourceUrl: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -18,7 +17,7 @@ async function toCompactPdfJpeg(sourceUrl: string): Promise<string | null> {
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
-        const maxDim = 180;
+        const maxDim = 480;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           if (width > height) {
@@ -40,7 +39,7 @@ async function toCompactPdfJpeg(sourceUrl: string): Promise<string | null> {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.72));
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
       } catch {
         resolve(sourceUrl.startsWith('data:image/jpeg') ? sourceUrl : null);
       }
@@ -51,7 +50,7 @@ async function toCompactPdfJpeg(sourceUrl: string): Promise<string | null> {
 }
 
 /**
- * Loads an image from URL or data URI, caches it, and converts to compact JPEG for jsPDF embedding.
+ * Loads an image from URL or data URI, caches it, and converts to JPEG for jsPDF embedding.
  */
 export async function loadImageAsBase64(url?: string | null): Promise<string | null> {
   if (!url || !url.trim()) return null;
@@ -67,7 +66,7 @@ export async function loadImageAsBase64(url?: string | null): Promise<string | n
 
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
       const res = await fetch(cleanUrl, { mode: 'cors', signal: controller.signal });
       clearTimeout(timeoutId);
       if (!res.ok) return null;
@@ -89,11 +88,39 @@ export async function loadImageAsBase64(url?: string | null): Promise<string | n
   return result;
 }
 
+interface ExpandedPdfRow {
+  item: PurchaseOrderItem;
+  photoUrl: string | null;
+}
+
+function expandPoItemsPerPic(po: PurchaseOrder): ExpandedPdfRow[] {
+  const items = po.items || [];
+  return items.flatMap((item) => {
+    const photos = parsePhotoList(
+      item.photo_uri || (items.length === 1 ? po.photo_uri : null)
+    );
+    if (photos.length <= 1) {
+      return [{ item, photoUrl: photos[0] ?? null }];
+    }
+    return photos.map((photoUrl) => ({ item, photoUrl }));
+  });
+}
+
+function getDesignLabel(item: PurchaseOrderItem): string {
+  const rawName = (item.item_name || '').trim();
+  const isLegacyPlaceholder =
+    !rawName ||
+    ['cotton fabric roll', 'general', 'item'].includes(rawName.toLowerCase()) ||
+    /^item #\d+$/i.test(rawName);
+  return item.c3_design?.trim() || (!isLegacyPlaceholder ? rawName : '—');
+}
+
 export function generatePurchaseOrderPDF(
   po: PurchaseOrder,
   supplier?: Supplier,
   company?: CompanyProfile | null,
-  itemImages?: (string | null)[]
+  itemImages?: (string | null)[],
+  expandedRowsOverride?: ExpandedPdfRow[]
 ): jsPDF {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -103,35 +130,33 @@ export function generatePurchaseOrderPDF(
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 14;
+  const margin = 12;
+  const contentWidth = pageWidth - margin * 2;
 
-  // Primary Theme Colors (Deep Indigo & Slate)
-  const primaryColor: [number, number, number] = [30, 41, 59]; // slate-800
-  const accentColor: [number, number, number] = [79, 70, 229]; // indigo-600
-  const lightBg: [number, number, number] = [248, 250, 252]; // slate-50
-  const borderColor: [number, number, number] = [226, 232, 240]; // slate-200
+  const primaryColor: [number, number, number] = [30, 41, 59];
+  const accentColor: [number, number, number] = [79, 70, 229];
+  const lightBg: [number, number, number] = [248, 250, 252];
+  const borderColor: [number, number, number] = [226, 232, 240];
 
   // Top Accent Bar
   doc.setFillColor(...accentColor);
   doc.rect(0, 0, pageWidth, 4, 'F');
 
   // --- HEADER SECTION ---
-  let currentY = 16;
+  let currentY = 14;
 
-  // Left Header: Company Information
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
+  doc.setFontSize(15);
   doc.setTextColor(...primaryColor);
-  const companyName = company?.company_name || 'PO MASTER TEXTILES';
-  doc.text(companyName, margin, currentY);
+  doc.text(company?.company_name || 'PO MASTER TEXTILES', margin, currentY);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.setTextColor(100, 116, 139); // slate-500
+  doc.setTextColor(100, 116, 139);
   currentY += 5;
 
   if (company?.address) {
-    const addressLines = doc.splitTextToSize(company.address, 95);
+    const addressLines = doc.splitTextToSize(company.address, 98);
     doc.text(addressLines, margin, currentY);
     currentY += addressLines.length * 3.8;
   }
@@ -154,19 +179,17 @@ export function generatePurchaseOrderPDF(
     currentY += 4;
   }
 
-  // Right Header: Document Badge & Details
   const rightColX = pageWidth - margin;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(20);
+  doc.setFontSize(18);
   doc.setTextColor(...accentColor);
-  doc.text('PURCHASE ORDER', rightColX, 16, { align: 'right' });
+  doc.text('PURCHASE ORDER', rightColX, 14, { align: 'right' });
 
   doc.setFontSize(11);
   doc.setTextColor(...primaryColor);
-  doc.text(po.po_number || 'PO-DRAFT', rightColX, 22, { align: 'right' });
+  doc.text(po.po_number || 'PO-DRAFT', rightColX, 20, { align: 'right' });
 
-  // PO Meta Details Table/Lines
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);
@@ -179,32 +202,29 @@ export function generatePurchaseOrderPDF(
       })
     : 'N/A';
 
-  doc.text(`Date: ${orderDate}`, rightColX, 28, { align: 'right' });
-  
-  // Status Pill
+  doc.text(`Date: ${orderDate}`, rightColX, 25.5, { align: 'right' });
+
   const status = (po.status || 'DRAFT').toUpperCase();
   const statusWidth = 24;
   const statusX = rightColX - statusWidth;
   doc.setFillColor(...lightBg);
   doc.setDrawColor(...borderColor);
-  doc.roundedRect(statusX, 35, statusWidth, 5.5, 1, 1, 'FD');
+  doc.roundedRect(statusX, 29, statusWidth, 5.5, 1, 1, 'FD');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
-  doc.text(status, statusX + statusWidth / 2, 38.8, { align: 'center' });
+  doc.text(status, statusX + statusWidth / 2, 32.8, { align: 'center' });
 
-  // Divider line
-  currentY = Math.max(currentY + 2, 44);
+  currentY = Math.max(currentY + 2, 39);
   doc.setDrawColor(...borderColor);
   doc.setLineWidth(0.4);
   doc.line(margin, currentY, pageWidth - margin, currentY);
 
   // --- VENDOR & DELIVERY BOXES ---
   currentY += 4;
-  const boxHeight = 34;
-  const boxWidth = (pageWidth - margin * 2 - 6) / 2;
+  const boxHeight = 30;
+  const boxWidth = (contentWidth - 6) / 2;
 
-  // Box 1: Vendor Details
   doc.setFillColor(...lightBg);
   doc.setDrawColor(...borderColor);
   doc.roundedRect(margin, currentY, boxWidth, boxHeight, 2, 2, 'FD');
@@ -212,18 +232,17 @@ export function generatePurchaseOrderPDF(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...accentColor);
-  doc.text('VENDOR / SUPPLIER DETAILS', margin + 4, currentY + 5.5);
+  doc.text('VENDOR / SUPPLIER', margin + 4, currentY + 5);
 
-  doc.setFontSize(9.5);
+  doc.setFontSize(10);
   doc.setTextColor(...primaryColor);
-  const supplierName = supplier?.name || po.supplier_name || 'Vendor';
-  doc.text(supplierName, margin + 4, currentY + 10.5);
+  doc.text(supplier?.name || po.supplier_name || 'Vendor', margin + 4, currentY + 10);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
 
-  let vendorY = currentY + 15;
+  let vendorY = currentY + 14.5;
   if (supplier?.contact_person) {
     doc.text(`Attn: ${supplier.contact_person}`, margin + 4, vendorY);
     vendorY += 3.8;
@@ -240,7 +259,6 @@ export function generatePurchaseOrderPDF(
     doc.setFont('helvetica', 'normal');
   }
 
-  // Box 2: Delivery & Shipping Details
   const shipBoxX = margin + boxWidth + 6;
   doc.setFillColor(...lightBg);
   doc.setDrawColor(...borderColor);
@@ -249,166 +267,177 @@ export function generatePurchaseOrderPDF(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...accentColor);
-  doc.text('DELIVERY & BILLING DESTINATION', shipBoxX + 4, currentY + 5.5);
+  doc.text('DELIVERY & BRANCHES', shipBoxX + 4, currentY + 5);
 
   doc.setFontSize(9.5);
   doc.setTextColor(...primaryColor);
-  doc.text(po.location || 'Central Warehouse', shipBoxX + 4, currentY + 10.5);
+  doc.text(po.location || 'Central Warehouse', shipBoxX + 4, currentY + 10);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-
-  let shipY = currentY + 15;
   if (po.created_by) {
-    doc.text(`Created By: ${po.created_by}`, shipBoxX + 4, shipY);
-    shipY += 3.8;
+    doc.text(`Created By: ${po.created_by}`, shipBoxX + 4, currentY + 15);
   }
-  doc.text(`Destination: Commercial Godown / Store Depot`, shipBoxX + 4, shipY);
+  doc.text('Order Type: Approximate PO', shipBoxX + 4, currentY + 19.5);
 
   currentY += boxHeight + 6;
 
-  // --- ITEMS TABLE ---
-  const tableItems = po.items || [];
-  const hasAnyImages = itemImages && itemImages.some(img => !!img);
+  // --- MOBILE-FRIENDLY PER-PIC CARDS (BIGGER PHOTO + DETAILS BELOW PIC) ---
+  const rows = expandedRowsOverride ?? expandPoItemsPerPic(po);
 
-  const tableData = tableItems.map((item, index) => {
-    // Format design & attributes (never show legacy 'Cotton Fabric Roll', 'General', or 'Item #N')
-    const rawName = (item.item_name || '').trim();
-    const isLegacyPlaceholder =
-      !rawName ||
-      ['cotton fabric roll', 'general', 'item'].includes(rawName.toLowerCase()) ||
-      /^item #\d+$/i.test(rawName);
-    const designLabel = item.c3_design?.trim() || (!isLegacyPlaceholder ? rawName : '');
-    const parts = [designLabel || '—'];
-    const attrs = [
-      item.c1_brand ? `Set: ${item.c1_brand}` : '',
-      item.c2_size ? `Size: ${item.c2_size}` : '',
-      item.c4_colour ? `Colour: ${item.c4_colour}` : '',
-      item.division ? `Div: ${item.division}` : '',
-      item.department && item.department.toLowerCase() !== 'general' ? `Dept: ${item.department}` : ''
-    ].filter(Boolean).join(', ');
+  rows.forEach((row, index) => {
+    const { item } = row;
+    const itemImg = itemImages ? itemImages[index] : null;
+    const hasImg = !!itemImg;
+    const photoAreaH = hasImg ? 64 : 0;
+    const headerH = 9;
+    const detailsH = 26;
+    const cardHeight = headerH + photoAreaH + detailsH + 4;
 
-    if (attrs) {
-      parts.push(`(${attrs})`);
+    if (currentY + cardHeight > pageHeight - 14) {
+      doc.addPage();
+      currentY = 14;
     }
 
     const qty = Number(item.quantity_ordered) || 0;
     const unitPrice = Number(item.unit_price) || 0;
     const total = qty * unitPrice;
+    const designLabel = getDesignLabel(item);
+    const deptDiv = [
+      item.department && item.department.toLowerCase() !== 'general' ? item.department : '',
+      item.division || ''
+    ].filter(Boolean).join(' • ');
 
-    if (hasAnyImages) {
-      return [
-        String(index + 1),
-        '', // Image rendered in didDrawCell
-        parts.join('\n'),
-        `${qty} pcs`,
-        `Rs. ${unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-        `Rs. ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-      ];
-    }
+    // Card outer container
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...borderColor);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(margin, currentY, contentWidth, cardHeight, 2.5, 2.5, 'FD');
 
-    return [
-      String(index + 1),
-      parts.join('\n'),
-      `${qty} pcs`,
-      `Rs. ${unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-      `Rs. ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    ];
-  });
+    // Card top header strip
+    doc.setFillColor(...lightBg);
+    doc.roundedRect(margin, currentY, contentWidth, headerH, 2.5, 2.5, 'F');
+    doc.rect(margin, currentY + headerH - 2, contentWidth, 2, 'F');
 
-  const tableHeaders = hasAnyImages
-    ? [['#', 'Dress Photo', 'Design / Item', 'Qty', 'Unit Price', 'Approx. Total']]
-    : [['#', 'Design / Item', 'Qty', 'Unit Price', 'Approx. Total']];
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...primaryColor);
+    const titleLeft = `#${index + 1}  ${designLabel}${deptDiv ? `  (${deptDiv})` : ''}`;
+    doc.text(titleLeft, margin + 4, currentY + 6.2);
 
-  const columnStylesConfig: any = hasAnyImages
-    ? {
-        0: { halign: 'center', cellWidth: 8 },
-        1: { halign: 'center', cellWidth: 20, minCellHeight: 18 },
-        2: { halign: 'left' },
-        3: { halign: 'center', cellWidth: 18 },
-        4: { halign: 'right', cellWidth: 28 },
-        5: { halign: 'right', cellWidth: 32, fontStyle: 'bold' }
-      }
-    : {
-        0: { halign: 'center', cellWidth: 10 },
-        1: { halign: 'left' },
-        2: { halign: 'center', cellWidth: 22 },
-        3: { halign: 'right', cellWidth: 30 },
-        4: { halign: 'right', cellWidth: 34, fontStyle: 'bold' }
-      };
+    doc.setTextColor(...accentColor);
+    doc.text(
+      `Rs. ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      pageWidth - margin - 4,
+      currentY + 6.2,
+      { align: 'right' }
+    );
 
-  autoTable(doc, {
-    startY: currentY,
-    head: tableHeaders,
-    body: tableData.length > 0 ? tableData : [['-', 'No items added to this PO', '-', '-', '-']],
-    theme: 'grid',
-    headStyles: {
-      fillColor: primaryColor,
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      fontSize: 8.5,
-      halign: 'left'
-    },
-    styles: {
-      font: 'helvetica',
-      fontSize: 8,
-      cellPadding: 3,
-      textColor: [51, 65, 85], // slate-700
-      lineColor: [226, 232, 240], // slate-200
-      lineWidth: 0.2,
-      minCellHeight: hasAnyImages ? 16 : 0
-    },
-    columnStyles: columnStylesConfig,
-    alternateRowStyles: {
-      fillColor: [248, 250, 252] // light slate
-    },
-    margin: { left: margin, right: margin },
-    didDrawCell: (data) => {
-      if (hasAnyImages && data.column.index === 1 && data.cell.section === 'body') {
-        const itemImg = itemImages ? itemImages[data.row.index] : null;
-        if (itemImg) {
-          try {
-            const padding = 1.5;
-            const maxW = data.cell.width - padding * 2;
-            const maxH = data.cell.height - padding * 2;
-            const imgSize = Math.min(maxW, maxH, 15);
-            const posX = data.cell.x + (data.cell.width - imgSize) / 2;
-            const posY = data.cell.y + (data.cell.height - imgSize) / 2;
-            doc.addImage(itemImg, 'JPEG', posX, posY, imgSize, imgSize);
-          } catch {
-            // If failed to add image, cell remains clean text space
-          }
+    let innerY = currentY + headerH + 2;
+
+    // Large centered photo
+    if (hasImg && itemImg) {
+      const boxW = contentWidth - 16;
+      const boxH = 60;
+      const boxX = margin + 8;
+
+      doc.setFillColor(248, 250, 252);
+      doc.roundedRect(boxX, innerY, boxW, boxH, 2, 2, 'F');
+
+      try {
+        const props = doc.getImageProperties(itemImg);
+        const ratio = props.width && props.height ? props.width / props.height : 1;
+        const maxW = boxW - 4;
+        const maxH = boxH - 4;
+        let drawW = maxH * ratio;
+        let drawH = maxH;
+        if (drawW > maxW) {
+          drawW = maxW;
+          drawH = drawW / ratio;
         }
+        const imgX = boxX + (boxW - drawW) / 2;
+        const imgY = innerY + (boxH - drawH) / 2;
+        doc.addImage(itemImg, 'JPEG', imgX, imgY, drawW, drawH);
+      } catch {
+        // Ignore broken image draw
       }
+      innerY += photoAreaH;
     }
+
+    // Details directly BELOW the pic (large crisp mobile-readable grid)
+    const colW = (contentWidth - 8) / 3;
+    const x1 = margin + 4;
+    const x2 = margin + 4 + colW;
+    const x3 = margin + 4 + colW * 2;
+
+    const drawField = (label: string, value: string, x: number, y: number, boldAccent = false) => {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(label.toUpperCase(), x, y);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      if (boldAccent) {
+        doc.setTextColor(...accentColor);
+      } else {
+        doc.setTextColor(...primaryColor);
+      }
+      doc.text(value, x, y + 4.5);
+    };
+
+    // Row 1 below pic: Size | Colour | Set
+    drawField('Size', item.c2_size || '—', x1, innerY + 3.5);
+    drawField('Colour', item.c4_colour || '—', x2, innerY + 3.5);
+    drawField('Set', item.c1_brand || '—', x3, innerY + 3.5);
+
+    // Row 2 below pic: Qty | Cost Rate | Approx. Total
+    drawField('Quantity', `${qty} pcs`, x1, innerY + 15);
+    drawField(
+      'Cost Rate',
+      `Rs. ${unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      x2,
+      innerY + 15
+    );
+    drawField(
+      'Approx. Total',
+      `Rs. ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      x3,
+      innerY + 15,
+      true
+    );
+
+    currentY += cardHeight + 4;
   });
 
-  // Calculate table finish Y
-  const finalY = (doc as any).lastAutoTable?.finalY || currentY + 40;
-
-  // Check if we need space for summary and footer or new page
-  let summaryY = finalY + 6;
-  if (summaryY + 55 > pageHeight - margin) {
-    doc.addPage();
-    summaryY = margin + 10;
+  if (rows.length === 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('No items added to this PO', margin, currentY + 6);
+    currentY += 14;
   }
 
   // --- SUMMARY & TOTALS SECTION ---
-  const summaryBoxWidth = 75;
-  const summaryX = pageWidth - margin - summaryBoxWidth;
+  let summaryY = currentY + 4;
+  if (summaryY + 42 > pageHeight - margin) {
+    doc.addPage();
+    summaryY = 16;
+  }
 
-  // Left Section on the same line: Notes & Bank info
+  const summaryBoxWidth = 80;
+  const summaryX = pageWidth - margin - summaryBoxWidth;
   const notesWidth = summaryX - margin - 6;
 
   if (po.notes || company?.terms_and_conditions) {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
+    doc.setFontSize(8.5);
     doc.setTextColor(...primaryColor);
     doc.text('TERMS & INSTRUCTIONS:', margin, summaryY + 3);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
+    doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
 
     let noteText = po.notes ? `Note: ${po.notes}\n` : '';
@@ -417,68 +446,74 @@ export function generatePurchaseOrderPDF(
     }
 
     const noteLines = doc.splitTextToSize(noteText.trim(), notesWidth);
-    doc.text(noteLines, margin, summaryY + 7);
+    doc.text(noteLines, margin, summaryY + 7.5);
   }
 
-  // Right Box: Approximate Total Summary (no tax breakdown)
   doc.setFillColor(...lightBg);
   doc.setDrawColor(...borderColor);
-  doc.roundedRect(summaryX, summaryY, summaryBoxWidth, 22, 2, 2, 'FD');
+  doc.roundedRect(summaryX, summaryY, summaryBoxWidth, 24, 2, 2, 'FD');
 
+  const baseItems = po.items || [];
   const grandTotal =
-    tableItems.length > 0
-      ? tableItems.reduce(
+    baseItems.length > 0
+      ? baseItems.reduce(
           (sum, it) => sum + (Number(it.quantity_ordered) || 0) * (Number(it.unit_price) || 0),
           0
         )
       : Number(po.subtotal || po.total_amount || 0);
-  const totalQty = tableItems.reduce((sum, item) => sum + (Number(item.quantity_ordered) || 0), 0);
+  const totalQty = baseItems.reduce((sum, item) => sum + (Number(item.quantity_ordered) || 0), 0);
 
   let rowY = summaryY + 7;
-  doc.setFontSize(8);
+  doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);
   doc.text('Total Quantity:', summaryX + 4, rowY);
   doc.text(`${totalQty} pcs`, summaryX + summaryBoxWidth - 4, rowY, { align: 'right' });
 
-  rowY += 4;
+  rowY += 4.5;
   doc.setDrawColor(...borderColor);
   doc.line(summaryX + 4, rowY, summaryX + summaryBoxWidth - 4, rowY);
 
-  rowY += 6;
+  rowY += 6.5;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(10);
   doc.setTextColor(...accentColor);
   doc.text('Approx. Total:', summaryX + 4, rowY);
-  doc.text(`Rs. ${grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, summaryX + summaryBoxWidth - 4, rowY, { align: 'right' });
+  doc.text(
+    `Rs. ${grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+    summaryX + summaryBoxWidth - 4,
+    rowY,
+    { align: 'right' }
+  );
 
   // --- SIGNATORY & FOOTER SECTION ---
-  const footerY = Math.max(summaryY + 32, pageHeight - 32);
+  const footerY = Math.max(summaryY + 32, pageHeight - 28);
 
-  // Bank Details (if present)
   if (company?.bank_name && company?.account_number) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
-    doc.setTextColor(148, 163, 184); // slate-400
-    doc.text(`Bank: ${company.bank_name}  |  A/C: ${company.account_number}  |  IFSC: ${company.ifsc_code || 'N/A'}`, margin, footerY + 12);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      `Bank: ${company.bank_name}  |  A/C: ${company.account_number}  |  IFSC: ${company.ifsc_code || 'N/A'}`,
+      margin,
+      footerY + 12
+    );
   }
 
-  // Authorized Signatory
   const signX = pageWidth - margin - 50;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
   doc.text(`For ${company?.company_name || 'PO Master'}`, signX, footerY + 4);
-  
+
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.3);
-  doc.line(signX, footerY + 16, signX + 50, footerY + 16);
+  doc.line(signX, footerY + 15, signX + 50, footerY + 15);
 
   doc.setFontSize(7.5);
   doc.setTextColor(148, 163, 184);
-  doc.text('Authorized Signatory', signX + 10, footerY + 20);
+  doc.text('Authorized Signatory', signX + 10, footerY + 19);
 
-  // Page Numbers
   const totalPages = doc.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
@@ -501,13 +536,12 @@ export async function downloadPurchaseOrderPDF(
   supplier?: Supplier,
   company?: CompanyProfile | null
 ): Promise<void> {
-  const items = po.items || [];
-  const imagePromises = items.map(item =>
-    loadImageAsBase64(getPrimaryPhoto(item.photo_uri) || getPrimaryPhoto(po.photo_uri))
+  const rows = expandPoItemsPerPic(po);
+  const resolvedImages = await Promise.all(
+    rows.map((r) => loadImageAsBase64(r.photoUrl))
   );
-  const resolvedImages = await Promise.all(imagePromises);
 
-  const doc = generatePurchaseOrderPDF(po, supplier, company, resolvedImages);
+  const doc = generatePurchaseOrderPDF(po, supplier, company, resolvedImages, rows);
   const safePoNumber = (po.po_number || 'purchase_order').replace(/[^a-zA-Z0-9._-]/g, '_');
   const filename = `${safePoNumber}.pdf`;
 
@@ -542,12 +576,11 @@ export async function getPurchaseOrderPDFBlob(
   supplier?: Supplier,
   company?: CompanyProfile | null
 ): Promise<Blob> {
-  const items = po.items || [];
-  const imagePromises = items.map(item =>
-    loadImageAsBase64(getPrimaryPhoto(item.photo_uri) || getPrimaryPhoto(po.photo_uri))
+  const rows = expandPoItemsPerPic(po);
+  const resolvedImages = await Promise.all(
+    rows.map((r) => loadImageAsBase64(r.photoUrl))
   );
-  const resolvedImages = await Promise.all(imagePromises);
 
-  const doc = generatePurchaseOrderPDF(po, supplier, company, resolvedImages);
+  const doc = generatePurchaseOrderPDF(po, supplier, company, resolvedImages, rows);
   return doc.output('blob');
 }
