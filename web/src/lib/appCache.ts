@@ -6,6 +6,7 @@ import {
   Supplier,
   TaxRule,
 } from '../types';
+import { parsePhotoList, serializePhotoList } from './photoList';
 
 export interface AppDataSnapshot {
   companyProfile: CompanyProfile | null;
@@ -23,7 +24,8 @@ const MAX_CACHED_ORDERS = 120;
 function stripInlinePhoto(uri?: string | null): string | null | undefined {
   if (!uri) return uri;
   // Keep lightweight storage URLs; skip multi-KB inline data URIs in localStorage cache
-  return uri.startsWith('data:') ? null : uri;
+  const clean = parsePhotoList(uri).filter((u) => !u.startsWith('data:'));
+  return serializePhotoList(clean);
 }
 
 function sanitizeOrdersForCache(orders: PurchaseOrder[]): PurchaseOrder[] {

@@ -1,0 +1,116 @@
+export const EVEN_NUMERIC_SIZES = [
+  '12', '14', '16', '18', '20', '22', '24', '26', '28', '30',
+  '32', '34', '36', '38', '40', '42', '44', '46', '48', '50', '52', '54',
+] as const;
+
+const ALPHA_SIZE_GROUPS: readonly (readonly string[])[] = [
+  ['S'],
+  ['M'],
+  ['L'],
+  ['XL'],
+  ['XXL', '2XL'],
+  ['XXXL', '3XL'],
+  ['4XL'],
+  ['5XL'],
+];
+
+export const ALPHA_SIZE_OPTIONS = [
+  'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL',
+] as const;
+
+export const ALL_SIZE_CHART_OPTIONS = [
+  ...EVEN_NUMERIC_SIZES,
+  ...ALPHA_SIZE_OPTIONS,
+] as const;
+
+function getSizeIndex(raw: string): { scale: 'even' | 'alpha'; index: number } | null {
+  const clean = raw.trim().toUpperCase();
+  if (!clean) return null;
+
+  const evenIdx = (EVEN_NUMERIC_SIZES as readonly string[]).indexOf(clean);
+  if (evenIdx !== -1) {
+    return { scale: 'even', index: evenIdx };
+  }
+
+  const alphaIdx = ALPHA_SIZE_GROUPS.findIndex((group) => group.includes(clean));
+  if (alphaIdx !== -1) {
+    return { scale: 'alpha', index: alphaIdx };
+  }
+
+  return null;
+}
+
+/**
+ * Count sizes in the range using the even numeric chart (12..54) or alpha chart (S..5XL).
+ * Single size (only start, only end, or start === end) returns 1.
+ */
+export function calculateSizeCount(startSize?: string | null, endSize?: string | null): number {
+  const s = (startSize || '').trim();
+  const e = (endSize || '').trim();
+  if (!s && !e) return 0;
+  if (!s || !e) return 1;
+  if (s.toUpperCase() === e.toUpperCase()) return 1;
+
+  const sInfo = getSizeIndex(s);
+  const eInfo = getSizeIndex(e);
+  if (sInfo && eInfo && sInfo.scale === eInfo.scale) {
+    return Math.abs(eInfo.index - sInfo.index) + 1;
+  }
+
+  return 1;
+}
+
+/**
+ * Parse a numeric multiplier (or comma-separated list count) from Colour or Set input.
+ * Defaults to 1 when empty or single descriptive text (e.g. "Red", "Full Set").
+ */
+export function parseMultiplierCount(raw?: string | null): number {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return 1;
+
+  if (/^\d+$/.test(trimmed)) {
+    return Math.max(1, parseInt(trimmed, 10));
+  }
+
+  const leadingNum = trimmed.match(/^(\d+)\b/);
+  if (leadingNum) {
+    return Math.max(1, parseInt(leadingNum[1], 10));
+  }
+
+  if (trimmed.includes(',')) {
+    const parts = trimmed.split(',').map((p) => p.trim()).filter(Boolean);
+    if (parts.length > 0) return parts.length;
+  }
+
+  return 1;
+}
+
+export interface AutoQuantityResult {
+  sizeCount: number;
+  colourCount: number;
+  setCount: number;
+  totalQty: number;
+}
+
+export function computeAutoQuantity(
+  startSize?: string | null,
+  endSize?: string | null,
+  colour?: string | null,
+  setOption?: string | null
+): AutoQuantityResult | null {
+  const rawSizeCount = calculateSizeCount(startSize, endSize);
+  const colourCount = parseMultiplierCount(colour);
+  const setCount = parseMultiplierCount(setOption);
+
+  if (rawSizeCount === 0 && colourCount === 1 && setCount === 1) {
+    return null;
+  }
+
+  const sizeCount = rawSizeCount > 0 ? rawSizeCount : 1;
+  return {
+    sizeCount,
+    colourCount,
+    setCount,
+    totalQty: sizeCount * colourCount * setCount,
+  };
+}

@@ -26,14 +26,9 @@ export function formatPurchaseOrderWhatsAppMessage(
     ? items.map((item, idx) => {
         const qty = Number(item.quantity_ordered) || 0;
         const price = Number(item.unit_price) || 0;
-        const taxRate = Number(item.tax_percent) || 0;
-        const total = Number(item.total_price) || (qty * price * (1 + taxRate / 100));
+        const total = Number(item.total_price) || qty * price;
         
-        let details = `${idx + 1}. *${item.item_name}* - ${qty} pcs @ ₹${price.toLocaleString('en-IN')}`;
-        if (taxRate > 0) {
-          details += ` (GST ${taxRate}%)`;
-        }
-        details += ` = ₹${total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+        const details = `${idx + 1}. *${item.item_name}* - ${qty} pcs @ ₹${price.toLocaleString('en-IN')} = ₹${total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
         return details;
       }).join('\n')
     : 'No items listed';

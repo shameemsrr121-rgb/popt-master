@@ -27,9 +27,10 @@ import {
 } from 'lucide-react';
 import { PurchaseOrder, PurchaseOrderItem, Supplier, Location, InventoryItem, CompanyProfile, User, TaxRule, StoreHierarchyItem } from '../types';
 import { supabase, uploadPoAttachment, fileToOptimizedDataUrl } from '../lib/supabase';
-import { calculateTaxRate, getTaxFlowBadge } from '../lib/taxMaster';
 import { sharePurchaseOrderOnWhatsApp } from '../lib/whatsappShare';
 import { getStoreHierarchy, getCachedStoreHierarchy } from '../lib/storeHierarchy';
+import { ALL_SIZE_CHART_OPTIONS, calculateSizeCount, computeAutoQuantity } from '../lib/sizeChart';
+import { parsePhotoList, serializePhotoList } from '../lib/photoList';
 import { CameraCaptureDialog } from './CameraCaptureDialog';
 import { SearchableSupplierSelect, SearchableDepartmentInput } from './SearchableDropdowns';
 
@@ -203,16 +204,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     });
   }, []);
 
-  // Sync initial branches if locations change (never include warehouse as a stock branch)
+  // Keep selected branches clean of warehouse entries (branches are optional)
   useEffect(() => {
-    if (
-      branchLocations.length > 0 &&
-      (selectedBranches.length === 0 ||
-        selectedBranches.some((b) => b.toLowerCase().includes('warehouse')))
-    ) {
-      setSelectedBranches([branchLocations[0].name]);
+    if (selectedBranches.some((b) => b.toLowerCase().includes('warehouse'))) {
+      setSelectedBranches((prev) => prev.filter((b) => !b.toLowerCase().includes('warehouse')));
     }
-  }, [branchLocations]);
+  }, [branchLocations, selectedBranches]);
 
   // Handle department change & auto-populate division, section, tax type
   const handleDepartmentChange = (deptName: string) => {
@@ -241,30 +238,18 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       setAutoTaxType(match.type);
 
       // Update all line items with this department & auto-looked up hierarchy
-      setLineItems(prevItems => 
-        prevItems.map((item, idx) => {
-          const calcResult = calculateTaxRate({
-            itemName: item.item_name,
-            category: match!.division,
-            division: match!.division,
-            department: match!.department,
-            section: match!.section,
-            type: match!.type,
-            unitCost: Number(item.unit_price) || 0,
-            customRules: taxRules
-          });
-          const taxRate = customTaxOverrides[idx] ? item.tax_percent : calcResult.rate;
+      setLineItems(prevItems =>
+        prevItems.map((item) => {
           const taxable = Number(item.quantity_ordered || 0) * Number(item.unit_price || 0);
-          const tax = taxable * (taxRate / 100);
           return {
             ...item,
             department: match!.department,
             division: match!.division,
             section: match!.section,
-            tax_percent: taxRate,
+            tax_percent: 0,
             taxable_amount: taxable,
-            tax_amount: tax,
-            total_price: taxable + tax
+            tax_amount: 0,
+            total_price: taxable
           };
         })
       );
@@ -279,16 +264,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   };
 
   const toggleBranchSelection = (branchName: string) => {
-    let newBranches: string[];
-    if (selectedBranches.includes(branchName)) {
-      if (selectedBranches.length === 1) {
-        alert('At least one branch / warehouse must be selected');
-        return;
-      }
-      newBranches = selectedBranches.filter(b => b !== branchName);
-    } else {
-      newBranches = [...selectedBranches, branchName];
-    }
+    const newBranches = selectedBranches.includes(branchName)
+      ? selectedBranches.filter(b => b !== branchName)
+      : [...selectedBranches, branchName];
     setSelectedBranches(newBranches);
 
     // Sync to line items that haven't been manually diverged
@@ -318,16 +296,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     const item = lineItems[index];
     if (!item) return;
     const currentLocs = (item.location || '').split(', ').map(s => s.trim()).filter(Boolean);
-    let nextLocs: string[];
-    if (currentLocs.includes(branchName)) {
-      if (currentLocs.length <= 1) {
-        alert('Item must have at least one branch assigned');
-        return;
-      }
-      nextLocs = currentLocs.filter(b => b !== branchName);
-    } else {
-      nextLocs = [...currentLocs, branchName];
-    }
+    const nextLocs = currentLocs.includes(branchName)
+      ? currentLocs.filter(b => b !== branchName)
+      : [...currentLocs, branchName];
     updateLineItem(index, { location: nextLocs.join(', ') });
   };
 
@@ -339,7 +310,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   };
 
   // Line item camera & photo upload state
-  const [activeItemCameraIndex, setActiveItemCameraIndex] = useState<number | null>(null);
+  const [activeItemCamera, setActiveItemCamera] = useState<{
+    index: number;
+    mode: 'append' | 'replace';
+  } | null>(null);
   const [uploadingIndices, setUploadingIndices] = useState<Record<number, boolean>>({});
   const itemFileInputRef = useRef<HTMLInputElement | null>(null);
   const [targetUploadIndex, setTargetUploadIndex] = useState<number | null>(null);
@@ -414,13 +388,13 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     {
       item_sku: 'ITEM-001',
       item_name: '',
-      quantity_ordered: 10,
+      quantity_ordered: 1,
       quantity_received: 0,
-      unit_price: 150.0,
-      tax_percent: 5.0,
-      taxable_amount: 1500.0,
-      tax_amount: 75.0,
-      total_price: 1575.0,
+      unit_price: 0,
+      tax_percent: 0,
+      taxable_amount: 0,
+      tax_amount: 0,
+      total_price: 0,
       location: '',
       division: 'Readymade',
       section: 'Main Store',
@@ -436,19 +410,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     const defaultDept = selectedDepartment || '';
     const defaultDiv = autoDivision || 'Readymade';
     const defaultSec = autoSection || 'Main Store';
-    const defaultType = autoTaxType || 'Readymade';
-    const defaultLoc = selectedBranches.join(', ') || branchLocations[0]?.name || '';
-
-    const defaultTaxResult = calculateTaxRate({
-      itemName: '',
-      category: defaultDiv,
-      division: defaultDiv,
-      department: defaultDept,
-      section: defaultSec,
-      type: defaultType,
-      unitCost: 0,
-      customRules: taxRules
-    });
+    const defaultLoc = selectedBranches.join(', ');
 
     setLineItems([
       ...lineItems,
@@ -458,7 +420,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         quantity_ordered: 1,
         quantity_received: 0,
         unit_price: 0,
-        tax_percent: defaultTaxResult.rate,
+        tax_percent: 0,
         taxable_amount: 0,
         tax_amount: 0,
         total_price: 0,
@@ -477,135 +439,62 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const lineItemsRef = useRef<Array<PurchaseOrderItem>>(lineItems);
   lineItemsRef.current = lineItems;
 
-  const [customTaxOverrides, setCustomTaxOverrides] = useState<Record<number, boolean>>({});
-
-  const computeLineItemTotals = (
-    item: PurchaseOrderItem,
-    index: number,
-    forceCustomTax = false
-  ): PurchaseOrderItem => {
-    const current = { ...item };
-    if (!forceCustomTax && !customTaxOverrides[index]) {
-      const calcResult = calculateTaxRate({
-        itemName: current.item_name,
-        category: current.division,
-        division: current.division,
-        department: current.department,
-        section: current.section,
-        unitCost: Number(current.unit_price) || 0,
-        customRules: taxRules
-      });
-      current.tax_percent = calcResult.rate;
-    }
-
-    const qty = Number(current.quantity_ordered) || 0;
-    const price = Number(current.unit_price) || 0;
-    const taxRate = Number(current.tax_percent) || 0;
-
+  const computeLineItemTotals = (item: PurchaseOrderItem): PurchaseOrderItem => {
+    const qty = Number(item.quantity_ordered) || 0;
+    const price = Number(item.unit_price) || 0;
     const taxable = qty * price;
-    const tax = taxable * (taxRate / 100);
-    current.taxable_amount = taxable;
-    current.tax_amount = tax;
-    current.total_price = taxable + tax;
-    return current;
+    return {
+      ...item,
+      tax_percent: 0,
+      taxable_amount: taxable,
+      tax_amount: 0,
+      total_price: taxable
+    };
   };
 
-  const updateLineItem = (index: number, updates: Partial<PurchaseOrderItem>, isManualTaxChange = false) => {
-    if (isManualTaxChange) {
-      setCustomTaxOverrides((prev) => ({ ...prev, [index]: true }));
-    }
-
+  const updateLineItem = (index: number, updates: Partial<PurchaseOrderItem>) => {
     setLineItems((prev) => {
       if (!prev[index]) return prev;
       const updated = [...prev];
-      updated[index] = computeLineItemTotals(
-        { ...updated[index], ...updates },
-        index,
-        isManualTaxChange
-      );
+      updated[index] = computeLineItemTotals({ ...updated[index], ...updates });
       return updated;
     });
   };
 
-  const openCameraWithClonedItem = (sourceIndex: number, overrides?: Partial<PurchaseOrderItem>) => {
-    const currentList = lineItemsRef.current;
-    const sourceItem = currentList[sourceIndex];
-    const nextIndex = currentList.length;
-
-    const updatedSource = sourceItem
-      ? computeLineItemTotals({ ...sourceItem, ...overrides }, sourceIndex)
-      : undefined;
-
-    const rateVal = updatedSource ? Number(updatedSource.unit_price) || 0 : 0;
-    const defaultDept = updatedSource?.department || selectedDepartment || '';
-    const defaultDiv = updatedSource?.division || autoDivision || 'Readymade';
-    const defaultSec = updatedSource?.section || autoSection || 'Main Store';
-    const defaultLoc =
-      updatedSource?.location || selectedBranches.join(', ') || branchLocations[0]?.name || '';
-
-    const taxResult = calculateTaxRate({
-      itemName: '',
-      category: defaultDiv,
-      division: defaultDiv,
-      department: defaultDept,
-      section: defaultSec,
-      type: autoTaxType || 'Readymade',
-      unitCost: rateVal,
-      customRules: taxRules
+  const handleSizeRangeChange = (index: number, nextStart: string, nextEnd: string) => {
+    const existing = lineItemsRef.current[index];
+    const nextSize = formatSizeRange(nextStart, nextEnd);
+    const autoQty = computeAutoQuantity(nextStart, nextEnd, existing?.c4_colour, existing?.c1_brand);
+    updateLineItem(index, {
+      c2_size: nextSize,
+      ...(autoQty ? { quantity_ordered: autoQty.totalQty } : {})
     });
+  };
 
-    const newItem: PurchaseOrderItem = {
-      item_sku: `ITEM-${String(nextIndex + 1).padStart(3, '0')}`,
-      item_name: '',
-      quantity_ordered: 1,
-      quantity_received: 0,
-      unit_price: rateVal,
-      tax_percent: taxResult.rate,
-      taxable_amount: rateVal,
-      tax_amount: rateVal * (taxResult.rate / 100),
-      total_price: rateVal * (1 + taxResult.rate / 100),
-      location: defaultLoc,
-      department: defaultDept,
-      division: defaultDiv,
-      section: defaultSec,
-      c1_brand: updatedSource?.c1_brand || '',
-      c2_size: updatedSource?.c2_size || '',
-      c3_design: '',
-      c4_colour: updatedSource?.c4_colour || ''
-    };
-
-    const nextList = [...currentList];
-    if (updatedSource) {
-      nextList[sourceIndex] = updatedSource;
+  const openCameraForSameItem = (index: number, overrides?: Partial<PurchaseOrderItem>) => {
+    if (overrides) {
+      updateLineItem(index, overrides);
     }
-    nextList.push(newItem);
-    lineItemsRef.current = nextList;
-    setLineItems(nextList);
     setSnapOptionsModal(null);
-    setActiveItemCameraIndex(nextIndex);
+    setActiveItemCamera({ index, mode: 'append' });
+  };
+
+  const removeItemPhoto = (index: number, photoIdx: number) => {
+    const current = lineItemsRef.current[index];
+    if (!current) return;
+    const photos = parsePhotoList(current.photo_uri).filter((_, i) => i !== photoIdx);
+    updateLineItem(index, { photo_uri: serializePhotoList(photos) });
   };
 
   const handleSelectInventoryItem = (index: number, invItem: InventoryItem) => {
     const unitPrice = invItem.unit_cost || 0;
-    const calcResult = calculateTaxRate({
-      itemName: invItem.name,
-      category: invItem.category || invItem.type || invItem.division,
-      type: invItem.type || (invItem.category === 'Textile' ? 'Textile' : 'Readymade'),
-      division: invItem.division,
-      department: invItem.department,
-      section: invItem.section,
-      unitCost: unitPrice,
-      customRules: taxRules
-    });
-
-    setCustomTaxOverrides((prev) => ({ ...prev, [index]: false }));
 
     updateLineItem(index, {
       inventory_item_id: invItem.id,
       item_sku: invItem.sku || `ITEM-${String(index + 1).padStart(3, '0')}`,
       item_name: invItem.name,
       unit_price: unitPrice,
-      tax_percent: calcResult.rate,
+      tax_percent: 0,
       photo_uri: invItem.photo_uri || undefined,
       division: invItem.division || 'Readymade',
       section: invItem.section || '',
@@ -620,35 +509,67 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const removeLineItem = (index: number) => {
     if (lineItems.length > 1) {
       setLineItems(lineItems.filter((_, i) => i !== index));
-      setCustomTaxOverrides((prev) => {
-        const next = { ...prev };
-        delete next[index];
-        return next;
-      });
     }
   };
 
-  const handleCaptureItemPhoto = async (index: number, file: File, previewUrl?: string) => {
-    // Show immediate preview if available so the user sees their photo instantly
-    if (previewUrl) {
-      updateLineItem(index, { photo_uri: previewUrl });
-    }
+  const handleCaptureItemPhoto = async (
+    index: number,
+    file: File,
+    previewUrl?: string,
+    mode: 'append' | 'replace' = 'append'
+  ) => {
+    const placeholderUrl = previewUrl || `pending_${Date.now()}_${Math.random()}`;
+    setLineItems((prev) => {
+      if (!prev[index]) return prev;
+      const updated = [...prev];
+      const existing = parsePhotoList(updated[index].photo_uri);
+      const nextPhotos =
+        mode === 'replace' && existing.length > 0
+          ? [placeholderUrl, ...existing.slice(1)]
+          : [...existing, placeholderUrl];
+      updated[index] = computeLineItemTotals({
+        ...updated[index],
+        photo_uri: serializePhotoList(nextPhotos)
+      });
+      return updated;
+    });
+
     setUploadingIndices((prev) => ({ ...prev, [index]: true }));
     try {
       const uploadedUrl = await uploadPoAttachment(file, `dress_${index + 1}`);
-      if (uploadedUrl) {
-        updateLineItem(index, { photo_uri: uploadedUrl });
-      } else {
-        // Fallback to local optimized base64 if upload returned null
-        const fallbackDataUrl = await fileToOptimizedDataUrl(file);
-        updateLineItem(index, { photo_uri: fallbackDataUrl });
+      const finalUrl = uploadedUrl || (await fileToOptimizedDataUrl(file));
+      if (finalUrl) {
+        setLineItems((prev) => {
+          if (!prev[index]) return prev;
+          const updated = [...prev];
+          const existing = parsePhotoList(updated[index].photo_uri);
+          const replaced = existing.map((u) => (u === placeholderUrl ? finalUrl : u));
+          if (!replaced.includes(finalUrl)) {
+            replaced.push(finalUrl);
+          }
+          updated[index] = computeLineItemTotals({
+            ...updated[index],
+            photo_uri: serializePhotoList(replaced)
+          });
+          return updated;
+        });
       }
     } catch (err: any) {
       console.error('Error uploading line item photo, applying fallback:', err);
       try {
         const fallbackDataUrl = await fileToOptimizedDataUrl(file);
-        updateLineItem(index, { photo_uri: fallbackDataUrl });
-      } catch (fallbackErr) {
+        setLineItems((prev) => {
+          if (!prev[index]) return prev;
+          const updated = [...prev];
+          const existing = parsePhotoList(updated[index].photo_uri);
+          const replaced = existing.map((u) => (u === placeholderUrl ? fallbackDataUrl : u));
+          updated[index] = computeLineItemTotals({
+            ...updated[index],
+            photo_uri: serializePhotoList(replaced)
+          });
+          return updated;
+        });
+      } catch {
         alert('Error processing item photo.');
       }
     } finally {
@@ -715,12 +636,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       const expectedDeliveryMillis = orderDateMillis;
 
       const subtotal = calculateSubtotal();
-      const totalTax = calculateTotalTax();
-      const grandTotal = calculateGrandTotal();
+      const grandTotal = subtotal;
 
       // 1. Insert Purchase Order with automatic retry on concurrent po_number collision (23505)
       const cleanBranches = selectedBranches.filter(b => !b.toLowerCase().includes('warehouse'));
-      const finalBranches = cleanBranches.length > 0 ? cleanBranches.join(', ') : (branchLocations[0]?.name || '');
+      const finalBranches = cleanBranches.join(', ');
 
       let poData: any = null;
       let lastPoError: any = null;
@@ -757,7 +677,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           payment_terms: '',
           status: 'ISSUED',
           subtotal: subtotal,
-          tax_amount: totalTax,
+          tax_amount: 0,
           total_amount: grandTotal,
           notes: notes,
           photo_uri: null,
@@ -801,10 +721,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         quantity_ordered: item.quantity_ordered,
         quantity_received: 0,
         unit_price: item.unit_price,
-        tax_percent: item.tax_percent,
+        tax_percent: 0,
         taxable_amount: item.taxable_amount,
-        tax_amount: item.tax_amount,
-        total_price: item.total_price,
+        tax_amount: 0,
+        total_price: item.taxable_amount,
         photo_uri: item.photo_uri || null,
         location: item.location || finalBranches,
         division: item.division || autoDivision || 'Readymade',
@@ -822,37 +742,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
       if (itemsError) {
         console.error('Error inserting PO items:', itemsError);
-      }
-
-      // 3. Insert Tax Breakdowns
-      const taxSlabs: { [rate: number]: { taxable: number; tax: number } } = {};
-      lineItems.forEach(item => {
-        const rate = item.tax_percent;
-        if (!taxSlabs[rate]) {
-          taxSlabs[rate] = { taxable: 0, tax: 0 };
-        }
-        taxSlabs[rate].taxable += item.taxable_amount;
-        taxSlabs[rate].tax += item.tax_amount;
-      });
-
-      const taxRows = Object.entries(taxSlabs).map(([rateStr, val]) => {
-        const rate = Number(rateStr);
-        const halfRate = rate / 2;
-        const halfTax = val.tax / 2;
-        return {
-          po_id: poData.id,
-          gst_percent: rate,
-          taxable_amount: val.taxable,
-          cgst_percent: halfRate,
-          cgst_amount: halfTax,
-          sgst_percent: halfRate,
-          sgst_amount: halfTax,
-          total_tax_amount: val.tax
-        };
-      });
-
-      if (taxRows.length > 0) {
-        await supabase.from('po_tax_breakdowns').insert(taxRows);
       }
 
       setIsCreateOpen(false);
@@ -1125,8 +1014,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   <th className="py-3.5 px-4">Supplier</th>
                   <th className="py-3.5 px-4">Order Date</th>
                   <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4 text-right">Tax</th>
-                  <th className="py-3.5 px-4 text-right">Total Amount</th>
+                  <th className="py-3.5 px-4 text-right">Approx. Total</th>
                   <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -1157,9 +1045,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         }`}>
                           {order.status.replace('_', ' ')}
                         </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-right text-slate-500 text-xs">
-                        ₹{Number(order.tax_amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                       </td>
                       <td className="py-3.5 px-4 text-right font-extrabold text-slate-900">
                         ₹{Number(order.total_amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
@@ -1372,12 +1257,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                 </div>
 
-                {/* Step 3: Multi-Branch Selection (Stocks for Branches; Delivery to Warehouse) */}
+                {/* Step 3: Multi-Branch Selection (Optional) */}
                 <div className="pt-2 border-t border-slate-200/60">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                       <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">3</span>
-                      Stock Branches *
+                      Stock Branches <span className="text-[11px] font-normal text-slate-400">(Optional)</span>
                     </label>
                     <div className="flex items-center gap-2">
                       <button
@@ -1430,6 +1315,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
               {/* Line Items Editor */}
               <div className="space-y-3">
+                <datalist id="popt-size-chart">
+                  {ALL_SIZE_CHART_OPTIONS.map((sz) => (
+                    <option key={sz} value={sz} />
+                  ))}
+                </datalist>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
                     <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">4</span>
@@ -1451,13 +1341,22 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   {lineItems.map((item, idx) => {
                     const isThisItemUploading = !!uploadingIndices[idx];
                     const [startSize, endSize] = parseSizeRange(item.c2_size);
+                    const sizeCount = calculateSizeCount(startSize, endSize);
+                    const itemPhotos = parsePhotoList(item.photo_uri);
 
                     return (
                       <div key={idx} className="bg-white border border-slate-200 rounded-2xl p-3 space-y-3 shadow-2xs">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            Product #{idx + 1}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                              Product #{idx + 1}
+                            </span>
+                            {sizeCount > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                                {sizeCount} {sizeCount === 1 ? 'size' : 'sizes'}
+                              </span>
+                            )}
+                          </div>
                           {lineItems.length > 1 && (
                             <button
                               type="button"
@@ -1476,9 +1375,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Start Size</label>
                             <input
                               type="text"
-                              placeholder="e.g. S / 28"
+                              list="popt-size-chart"
+                              placeholder="12..54 or S..5XL"
                               value={startSize}
-                              onChange={(e) => updateLineItem(idx, { c2_size: formatSizeRange(e.target.value, endSize) })}
+                              onChange={(e) => handleSizeRangeChange(idx, e.target.value, endSize)}
                               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
                             />
                           </div>
@@ -1486,91 +1386,95 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">End Size</label>
                             <input
                               type="text"
-                              placeholder="e.g. XL / 36"
+                              list="popt-size-chart"
+                              placeholder="Optional (single)"
                               value={endSize}
-                              onChange={(e) => updateLineItem(idx, { c2_size: formatSizeRange(startSize, e.target.value) })}
+                              onChange={(e) => handleSizeRangeChange(idx, startSize, e.target.value)}
                               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
                             />
                           </div>
                         </div>
 
-                        {/* 2. Snap / Upload Photo Option (with optional Colour & Set tags) */}
+                        {/* 2. Snap / Upload Photo Option (supports multiple photos for the same item + Colour & Set tags) */}
                         <div className="space-y-1.5">
                           <label className="block text-[11px] font-semibold text-slate-600">Snap / Photo</label>
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <div className="flex items-center gap-2.5">
-                              {isThisItemUploading ? (
-                                <div className="w-12 h-12 shrink-0 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex items-center justify-center text-indigo-600">
-                                  <Loader2 className="w-4 h-4 animate-spin" />
-                                </div>
-                              ) : item.photo_uri ? (
-                                <div className="relative w-12 h-12 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
-                                  <img
-                                    src={item.photo_uri}
-                                    alt={`Item ${idx + 1}`}
-                                    loading="lazy"
-                                    decoding="async"
-                                    className="w-full h-full object-cover"
-                                    onClick={() => setViewingImageModalUrl({ url: item.photo_uri!, title: item.c3_design || `Item ${idx + 1}` })}
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => updateLineItem(idx, { photo_uri: null })}
-                                    className="absolute top-0.5 right-0.5 p-0.5 rounded bg-white/90 text-rose-600"
-                                  >
-                                    <X className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setActiveItemCameraIndex(idx)}
-                                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-200"
-                                  >
-                                    <Camera className="w-3.5 h-3.5" />
-                                    <span>Snap</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleTriggerItemFileInput(idx)}
-                                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-50 text-slate-600 text-xs font-medium border border-slate-200"
-                                  >
-                                    <Upload className="w-3.5 h-3.5" />
-                                    <span>Upload</span>
-                                  </button>
-                                </div>
-                              )}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {itemPhotos.map((photoUrl, pIdx) => (
+                              <div key={`${pIdx}-${photoUrl.slice(0, 24)}`} className="relative w-12 h-12 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                                <img
+                                  src={photoUrl}
+                                  alt={`Item ${idx + 1} photo ${pIdx + 1}`}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="w-full h-full object-cover"
+                                  onClick={() => setViewingImageModalUrl({ url: photoUrl, title: item.c3_design || `Product #${idx + 1} (${pIdx + 1})` })}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => removeItemPhoto(idx, pIdx)}
+                                  className="absolute top-0.5 right-0.5 p-0.5 rounded bg-white/90 text-rose-600"
+                                  title="Remove this photo"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ))}
 
-                              {item.photo_uri && (
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setSnapOptionsModal({
-                                        index: idx,
-                                        previewUrl: item.photo_uri!,
-                                        colour: item.c4_colour || '',
-                                        setOption: item.c1_brand || '',
-                                        costRate: item.unit_price ? String(item.unit_price) : ''
-                                      })
-                                    }
-                                    className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 text-[11px] font-semibold transition-colors"
-                                  >
-                                    {item.c4_colour || item.c1_brand ? 'Edit Details' : '+ Details'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => openCameraWithClonedItem(idx)}
-                                    title="Add other pic (same size & colour)"
-                                    aria-label="Add other pic in same size and colour"
-                                    className="w-7 h-7 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-xs transition-transform active:scale-95"
-                                  >
-                                    <Plus className="w-4 h-4" />
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                            {isThisItemUploading && (
+                              <div className="w-12 h-12 shrink-0 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex items-center justify-center text-indigo-600">
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              </div>
+                            )}
+
+                            {itemPhotos.length === 0 && !isThisItemUploading && (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveItemCamera({ index: idx, mode: 'append' })}
+                                  className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-200"
+                                >
+                                  <Camera className="w-3.5 h-3.5" />
+                                  <span>Snap</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleTriggerItemFileInput(idx)}
+                                  className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-50 text-slate-600 text-xs font-medium border border-slate-200"
+                                >
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <span>Upload</span>
+                                </button>
+                              </div>
+                            )}
+
+                            {itemPhotos.length > 0 && (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openCameraForSameItem(idx)}
+                                  title="Add another pic for this item"
+                                  aria-label="Add another pic for this item"
+                                  className="w-7 h-7 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-xs transition-transform active:scale-95"
+                                >
+                                  <Plus className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSnapOptionsModal({
+                                      index: idx,
+                                      previewUrl: itemPhotos[itemPhotos.length - 1],
+                                      colour: item.c4_colour || '',
+                                      setOption: item.c1_brand || '',
+                                      costRate: item.unit_price ? String(item.unit_price) : ''
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 text-[11px] font-semibold transition-colors"
+                                >
+                                  {item.c4_colour || item.c1_brand ? 'Edit Details' : '+ Details'}
+                                </button>
+                              </div>
+                            )}
                           </div>
 
                           {(item.c4_colour || item.c1_brand) && (
@@ -1643,8 +1547,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
                       <tr>
                         <th className="p-3 w-40 min-w-[150px]">Start &amp; End Size</th>
-                        <th className="p-3 w-36 min-w-[130px]">Snap / Pic</th>
-                        <th className="p-3 min-w-[160px]">Design</th>
+                        <th className="p-3 w-44 min-w-[160px]">Snap / Pic</th>
+                        <th className="p-3 min-w-[150px]">Design</th>
                         <th className="p-3 w-24 min-w-[80px]">Qty *</th>
                         <th className="p-3 w-32 min-w-[110px]">Rate (₹)</th>
                         <th className="p-3 w-10"></th>
@@ -1653,82 +1557,122 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     <tbody className="divide-y divide-slate-100">
                       {lineItems.map((item, idx) => {
                         const isThisItemUploading = !!uploadingIndices[idx];
+                        const [startSize, endSize] = parseSizeRange(item.c2_size);
+                        const sizeCount = calculateSizeCount(startSize, endSize);
+                        const itemPhotos = parsePhotoList(item.photo_uri);
 
                         return (
                           <tr key={idx} className="hover:bg-slate-50/50 align-top">
                             {/* 1. Size Range: Starting Size & Ending Size FIRST */}
                             <td className="p-2">
-                              {(() => {
-                                const [startSize, endSize] = parseSizeRange(item.c2_size);
-                                return (
-                                  <div className="flex items-center gap-1">
-                                    <input
-                                      type="text"
-                                      placeholder="Start"
-                                      value={startSize}
-                                      onChange={(e) => updateLineItem(idx, { c2_size: formatSizeRange(e.target.value, endSize) })}
-                                      className="w-full px-1.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                                    />
-                                    <span className="text-slate-400 text-[10px]">-</span>
-                                    <input
-                                      type="text"
-                                      placeholder="End"
-                                      value={endSize}
-                                      onChange={(e) => updateLineItem(idx, { c2_size: formatSizeRange(startSize, e.target.value) })}
-                                      className="w-full px-1.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                                    />
-                                  </div>
-                                );
-                              })()}
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="text"
+                                    list="popt-size-chart"
+                                    placeholder="Start"
+                                    value={startSize}
+                                    onChange={(e) => handleSizeRangeChange(idx, e.target.value, endSize)}
+                                    className="w-full px-1.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                                  />
+                                  <span className="text-slate-400 text-[10px]">-</span>
+                                  <input
+                                    type="text"
+                                    list="popt-size-chart"
+                                    placeholder="End"
+                                    value={endSize}
+                                    onChange={(e) => handleSizeRangeChange(idx, startSize, e.target.value)}
+                                    className="w-full px-1.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                                  />
+                                </div>
+                                {sizeCount > 0 && (
+                                  <span className="inline-block px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-bold">
+                                    {sizeCount} {sizeCount === 1 ? 'size' : 'sizes'}
+                                  </span>
+                                )}
+                              </div>
                             </td>
 
-                            {/* 2. Dress / Item Photo Column (Snap / Upload + optional Colour & Set) */}
+                            {/* 2. Dress / Item Photo Column (supports multiple photos for the same item + optional Colour & Set) */}
                             <td className="p-2">
-                              {isThisItemUploading ? (
-                                <div className="w-14 h-14 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex flex-col items-center justify-center text-indigo-600 gap-1">
-                                  <Loader2 className="w-4 h-4 animate-spin" />
-                                  <span className="text-[9px] font-semibold">Saving...</span>
-                                </div>
-                              ) : item.photo_uri ? (
-                                <div className="space-y-1">
-                                  <div className="relative group w-14 h-14 rounded-xl overflow-hidden border border-slate-200 shadow-xs bg-slate-50">
-                                    <img
-                                      src={item.photo_uri}
-                                      alt={item.item_name || 'Dress'}
-                                      loading="lazy"
-                                      decoding="async"
-                                      className="w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform"
-                                      onClick={() => setViewingImageModalUrl({ url: item.photo_uri!, title: item.item_name || `Item ${idx + 1}` })}
-                                    />
-                                    {/* Quick Actions Overlay */}
-                                    <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 p-1">
-                                      <button
-                                        type="button"
-                                        title="View Fullsize"
-                                        onClick={() => setViewingImageModalUrl({ url: item.photo_uri!, title: item.item_name || `Item ${idx + 1}` })}
-                                        className="p-1 rounded-md bg-white/90 hover:bg-white text-slate-800 shadow-xs transition-colors"
-                                      >
-                                        <ZoomIn className="w-3 h-3" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        title="Retake / Change Photo"
-                                        onClick={() => setActiveItemCameraIndex(idx)}
-                                        className="p-1 rounded-md bg-white/90 hover:bg-white text-indigo-600 shadow-xs transition-colors"
-                                      >
-                                        <Camera className="w-3 h-3" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        title="Remove Photo"
-                                        onClick={() => updateLineItem(idx, { photo_uri: null })}
-                                        className="p-1 rounded-md bg-white/90 hover:bg-white text-rose-600 shadow-xs transition-colors"
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {itemPhotos.map((photoUrl, pIdx) => (
+                                    <div key={`${pIdx}-${photoUrl.slice(0, 24)}`} className="relative group w-12 h-12 rounded-xl overflow-hidden border border-slate-200 shadow-xs bg-slate-50">
+                                      <img
+                                        src={photoUrl}
+                                        alt={`${item.item_name || 'Dress'} ${pIdx + 1}`}
+                                        loading="lazy"
+                                        decoding="async"
+                                        className="w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform"
+                                        onClick={() => setViewingImageModalUrl({ url: photoUrl, title: item.c3_design || `Product #${idx + 1} (${pIdx + 1})` })}
+                                      />
+                                      <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1 p-0.5">
+                                        <button
+                                          type="button"
+                                          title="View Fullsize"
+                                          onClick={() => setViewingImageModalUrl({ url: photoUrl, title: item.c3_design || `Product #${idx + 1} (${pIdx + 1})` })}
+                                          className="p-1 rounded bg-white/90 hover:bg-white text-slate-800 shadow-xs"
+                                        >
+                                          <ZoomIn className="w-2.5 h-2.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          title="Remove Photo"
+                                          onClick={() => removeItemPhoto(idx, pIdx)}
+                                          className="p-1 rounded bg-white/90 hover:bg-white text-rose-600 shadow-xs"
+                                        >
+                                          <X className="w-2.5 h-2.5" />
+                                        </button>
+                                      </div>
                                     </div>
+                                  ))}
+
+                                  {isThisItemUploading && (
+                                    <div className="w-12 h-12 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 flex flex-col items-center justify-center text-indigo-600 gap-0.5">
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      <span className="text-[8px] font-semibold">Saving</span>
+                                    </div>
+                                  )}
+
+                                  {itemPhotos.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openCameraForSameItem(idx)}
+                                      title="Add another pic for this item"
+                                      aria-label="Add another pic for this item"
+                                      className="w-6 h-6 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white inline-flex items-center justify-center shadow-2xs"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+
+                                {itemPhotos.length === 0 && !isThisItemUploading && (
+                                  <div className="flex flex-col gap-1 w-16">
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveItemCamera({ index: idx, mode: 'append' })}
+                                      title="Snap live camera photo of this dress"
+                                      className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold border border-indigo-200/80 transition-colors shadow-2xs"
+                                    >
+                                      <Camera className="w-3 h-3 shrink-0" />
+                                      <span>Snap</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTriggerItemFileInput(idx)}
+                                      title="Upload picture from gallery / file"
+                                      className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-slate-600 text-[9px] font-medium border border-slate-200 transition-colors"
+                                    >
+                                      <Upload className="w-2.5 h-2.5 shrink-0" />
+                                      <span>Upload</span>
+                                    </button>
                                   </div>
-                                  <div className="flex flex-wrap gap-1">
+                                )}
+
+                                {itemPhotos.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1">
                                     {item.c4_colour && (
                                       <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[9px] font-semibold">
                                         {item.c4_colour}
@@ -1744,7 +1688,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                       onClick={() =>
                                         setSnapOptionsModal({
                                           index: idx,
-                                          previewUrl: item.photo_uri!,
+                                          previewUrl: itemPhotos[itemPhotos.length - 1],
                                           colour: item.c4_colour || '',
                                           setOption: item.c1_brand || '',
                                           costRate: item.unit_price ? String(item.unit_price) : ''
@@ -1754,39 +1698,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                     >
                                       {item.c4_colour || item.c1_brand ? 'Edit' : '+ Details'}
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => openCameraWithClonedItem(idx)}
-                                      title="Add other pic (same size & colour)"
-                                      aria-label="Add other pic in same size and colour"
-                                      className="w-5 h-5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white inline-flex items-center justify-center shadow-2xs"
-                                    >
-                                      <Plus className="w-3 h-3" />
-                                    </button>
                                   </div>
-                                </div>
-                              ) : (
-                                <div className="flex flex-col gap-1 w-16">
-                                  <button
-                                    type="button"
-                                    onClick={() => setActiveItemCameraIndex(idx)}
-                                    title="Snap live camera photo of this dress"
-                                    className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold border border-indigo-200/80 transition-colors shadow-2xs"
-                                  >
-                                    <Camera className="w-3 h-3 shrink-0" />
-                                    <span>Snap</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleTriggerItemFileInput(idx)}
-                                    title="Upload picture from gallery / file"
-                                    className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-slate-600 text-[9px] font-medium border border-slate-200 transition-colors"
-                                  >
-                                    <Upload className="w-2.5 h-2.5 shrink-0" />
-                                    <span>Upload</span>
-                                  </button>
-                                </div>
-                              )}
+                                )}
+                              </div>
                             </td>
 
                             {/* 3. Design */}
@@ -1876,105 +1790,23 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                 </div>
 
-                {/* Calculation Summary Box (Taxable & GST at the bottom total) */}
-                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
-                    <span className="text-xs font-bold text-slate-700">GST % (All Items)</span>
-                    <select
-                      value={Object.keys(customTaxOverrides).length > 0 ? String(lineItems[0]?.tax_percent ?? 5) : 'auto'}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === 'auto') {
-                          setCustomTaxOverrides({});
-                          setLineItems((prev) =>
-                            prev.map((item) => {
-                              const rate = calculateTaxRate({
-                                itemName: item.item_name,
-                                category: item.division || autoDivision,
-                                division: item.division || autoDivision,
-                                department: item.department || selectedDepartment,
-                                section: item.section || autoSection,
-                                unitCost: Number(item.unit_price) || 0,
-                                customRules: taxRules,
-                              }).rate;
-                              const taxable = Number(item.quantity_ordered || 0) * Number(item.unit_price || 0);
-                              const taxAmt = taxable * (rate / 100);
-                              return { ...item, tax_percent: rate, taxable_amount: taxable, tax_amount: taxAmt, total_price: taxable + taxAmt };
-                            })
-                          );
-                        } else {
-                          const rate = Number(val);
-                          const overrides: { [idx: number]: boolean } = {};
-                          lineItems.forEach((_, i) => { overrides[i] = true; });
-                          setCustomTaxOverrides(overrides);
-                          setLineItems((prev) =>
-                            prev.map((item) => {
-                              const taxable = Number(item.quantity_ordered || 0) * Number(item.unit_price || 0);
-                              const taxAmt = taxable * (rate / 100);
-                              return { ...item, tax_percent: rate, taxable_amount: taxable, tax_amount: taxAmt, total_price: taxable + taxAmt };
-                            })
-                          );
-                        }
-                      }}
-                      className="px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800"
-                    >
-                      <option value="auto">Auto</option>
-                      <option value="0">0%</option>
-                      <option value="5">5%</option>
-                      <option value="12">12%</option>
-                      <option value="18">18%</option>
-                      <option value="28">28%</option>
-                    </select>
-                  </div>
-                  <div className="flex justify-between text-xs text-slate-600">
-                    <span>Taxable Subtotal:</span>
-                    <span className="font-semibold">₹{calculateSubtotal().toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-
-                  {/* Slabs breakdown */}
-                  {(() => {
-                    const taxSlabs: { [rate: number]: { taxable: number; tax: number } } = {};
-                    lineItems.forEach(item => {
-                      const rate = item.tax_percent;
-                      if (!taxSlabs[rate]) taxSlabs[rate] = { taxable: 0, tax: 0 };
-                      taxSlabs[rate].taxable += item.taxable_amount;
-                      taxSlabs[rate].tax += item.tax_amount;
-                    });
-                    const slabs = Object.entries(taxSlabs);
-
-                    return (
-                      <div className="py-2 px-2.5 bg-white/80 rounded-xl border border-slate-200/60 space-y-1.5">
-                        <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
-                          Tax Flow (CGST + SGST Breakdown)
-                        </div>
-                        {slabs.map(([rateStr, val]) => {
-                          const rate = Number(rateStr);
-                          const halfRate = rate / 2;
-                          const halfTax = val.tax / 2;
-                          return (
-                            <div key={rateStr} className="text-[11px] text-slate-600 space-y-0.5">
-                              <div className="flex justify-between font-medium">
-                                <span>GST {rate}% (on ₹{val.taxable.toFixed(2)}):</span>
-                                <span className="font-bold text-slate-800">₹{val.tax.toFixed(2)}</span>
-                              </div>
-                              <div className="flex justify-between text-[10px] text-slate-400 pl-2">
-                                <span>• CGST ({halfRate}%): ₹{halfTax.toFixed(2)}</span>
-                                <span>• SGST ({halfRate}%): ₹{halfTax.toFixed(2)}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
-
-                  <div className="flex justify-between text-xs text-slate-600">
-                    <span>Total GST Amount:</span>
-                    <span className="font-bold text-indigo-600">₹{calculateTotalTax().toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                {/* Approximate Total Summary Box (no tax breakdown) */}
+                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 flex flex-col justify-between space-y-2.5">
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-xs text-slate-600">
+                      <span>Total Products:</span>
+                      <span className="font-semibold text-slate-900">{lineItems.length}</span>
+                    </div>
+                    <div className="flex justify-between text-xs text-slate-600">
+                      <span>Total Quantity:</span>
+                      <span className="font-semibold text-slate-900">
+                        {lineItems.reduce((sum, item) => sum + (Number(item.quantity_ordered) || 0), 0)} pcs
+                      </span>
+                    </div>
                   </div>
                   <div className="pt-2 border-t border-slate-200 flex justify-between text-base font-extrabold text-slate-900">
-                    <span>Grand Total:</span>
-                    <span>₹{calculateGrandTotal().toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                    <span>Grand Total (Approx.):</span>
+                    <span>₹{calculateSubtotal().toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                   </div>
                 </div>
               </div>
@@ -2134,20 +1966,26 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               <div className="md:hidden space-y-2.5">
                 {selectedPOForView.items && selectedPOForView.items.length > 0 ? (
                   selectedPOForView.items.map((item, idx) => {
-                    const taxRate = Number(item.tax_percent) || 0;
-                    const displayPhoto = item.photo_uri || (selectedPOForView.items?.length === 1 ? selectedPOForView.photo_uri : null);
+                    const displayPhotos = parsePhotoList(
+                      item.photo_uri || (selectedPOForView.items?.length === 1 ? selectedPOForView.photo_uri : null)
+                    );
                     return (
                       <div key={idx} className="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
                         <div className="flex items-start gap-2.5">
-                          {displayPhoto ? (
-                            <img
-                              src={displayPhoto}
-                              alt={item.c3_design || item.item_name}
-                              loading="lazy"
-                              decoding="async"
-                              onClick={() => setViewingImageModalUrl({ url: displayPhoto, title: item.c3_design || item.item_name })}
-                              className="w-12 h-12 shrink-0 object-cover rounded-lg border border-slate-200"
-                            />
+                          {displayPhotos.length > 0 ? (
+                            <div className="flex flex-wrap gap-1 shrink-0 max-w-[112px]">
+                              {displayPhotos.map((photoUrl, pIdx) => (
+                                <img
+                                  key={`${pIdx}-${photoUrl.slice(0, 20)}`}
+                                  src={photoUrl}
+                                  alt={`${item.c3_design || item.item_name} ${pIdx + 1}`}
+                                  loading="lazy"
+                                  decoding="async"
+                                  onClick={() => setViewingImageModalUrl({ url: photoUrl, title: item.c3_design || item.item_name })}
+                                  className="w-12 h-12 shrink-0 object-cover rounded-lg border border-slate-200"
+                                />
+                              ))}
+                            </div>
                           ) : (
                             <div className="w-12 h-12 shrink-0 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300">
                               <ImageIcon className="w-4 h-4" />
@@ -2190,11 +2028,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] pt-2 border-t border-slate-100">
                           <div className="text-slate-500">Qty: <span className="font-bold text-slate-800">{item.quantity_ordered}</span></div>
                           <div className="text-right text-slate-500">Rate: <span className="font-semibold text-slate-800">₹{Number(item.unit_price).toFixed(2)}</span></div>
-                          <div className="text-slate-500">Taxable: <span className="text-slate-700">₹{Number(item.taxable_amount || 0).toFixed(2)}</span></div>
-                          <div className="text-right text-indigo-600">GST ({taxRate}%): ₹{Number(item.tax_amount || 0).toFixed(2)}</div>
                         </div>
                         <div className="flex justify-between items-center pt-1.5 border-t border-slate-100 text-xs font-bold text-slate-900">
-                          <span>Item Total</span>
+                          <span>Approx. Item Total</span>
                           <span>₹{Number(item.total_price).toFixed(2)}</span>
                         </div>
                       </div>
@@ -2216,34 +2052,36 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 <table className="w-full text-left text-xs border border-slate-200 rounded-xl overflow-hidden">
                   <thead className="bg-slate-100 font-bold text-slate-700">
                     <tr>
-                      <th className="p-2.5 w-14 text-center">Photo</th>
+                      <th className="p-2.5 w-20 text-center">Photo</th>
                       <th className="p-2.5">Design / Item</th>
                       <th className="p-2.5 text-center">Qty</th>
                       <th className="p-2.5 text-right">Unit Price</th>
-                      <th className="p-2.5 text-center">GST %</th>
-                      <th className="p-2.5 text-right">Taxable</th>
-                      <th className="p-2.5 text-right">GST (₹)</th>
-                      <th className="p-2.5 text-right">Total</th>
+                      <th className="p-2.5 text-right">Approx. Total</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {selectedPOForView.items && selectedPOForView.items.length > 0 ? (
                       selectedPOForView.items.map((item, idx) => {
-                        const taxRate = Number(item.tax_percent) || 0;
-                        const halfRate = taxRate / 2;
-                        const displayPhoto = item.photo_uri || (selectedPOForView.items?.length === 1 ? selectedPOForView.photo_uri : null);
+                        const displayPhotos = parsePhotoList(
+                          item.photo_uri || (selectedPOForView.items?.length === 1 ? selectedPOForView.photo_uri : null)
+                        );
                         return (
                           <tr key={idx} className="align-middle">
                             <td className="p-2 text-center">
-                              {displayPhoto ? (
-                                <img
-                                  src={displayPhoto}
-                                  alt={item.item_name}
-                                  loading="lazy"
-                                  decoding="async"
-                                  onClick={() => setViewingImageModalUrl({ url: displayPhoto, title: item.item_name })}
-                                  className="w-11 h-11 object-cover rounded-lg border border-slate-200 shadow-2xs mx-auto cursor-pointer hover:opacity-90"
-                                />
+                              {displayPhotos.length > 0 ? (
+                                <div className="flex flex-wrap items-center justify-center gap-1">
+                                  {displayPhotos.map((photoUrl, pIdx) => (
+                                    <img
+                                      key={`${pIdx}-${photoUrl.slice(0, 20)}`}
+                                      src={photoUrl}
+                                      alt={`${item.item_name} ${pIdx + 1}`}
+                                      loading="lazy"
+                                      decoding="async"
+                                      onClick={() => setViewingImageModalUrl({ url: photoUrl, title: item.item_name })}
+                                      className="w-11 h-11 object-cover rounded-lg border border-slate-200 shadow-2xs cursor-pointer hover:opacity-90"
+                                    />
+                                  ))}
+                                </div>
                               ) : (
                                 <div className="w-11 h-11 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300 mx-auto">
                                   <ImageIcon className="w-4 h-4" />
@@ -2281,15 +2119,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                   </span>
                                 )}
                               </div>
-                              <span className="inline-block mt-0.5 text-[10px] text-slate-400">
-                                CGST {halfRate}% + SGST {halfRate}%
-                              </span>
                             </td>
                             <td className="p-2.5 text-center font-bold">{item.quantity_ordered}</td>
                             <td className="p-2.5 text-right">₹{Number(item.unit_price).toFixed(2)}</td>
-                            <td className="p-2.5 text-center font-semibold text-indigo-700">{taxRate}%</td>
-                            <td className="p-2.5 text-right text-slate-600">₹{Number(item.taxable_amount || 0).toFixed(2)}</td>
-                            <td className="p-2.5 text-right text-indigo-600">₹{Number(item.tax_amount || 0).toFixed(2)}</td>
                             <td className="p-2.5 text-right font-bold">₹{Number(item.total_price).toFixed(2)}</td>
                           </tr>
                         );
@@ -2302,9 +2134,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         <td className="p-2.5 font-medium">Standard Purchase Order Items</td>
                         <td className="p-2.5 text-center font-bold">1</td>
                         <td className="p-2.5 text-right">₹{Number(selectedPOForView.subtotal).toFixed(2)}</td>
-                        <td className="p-2.5 text-center font-semibold">5%</td>
-                        <td className="p-2.5 text-right">₹{Number(selectedPOForView.subtotal).toFixed(2)}</td>
-                        <td className="p-2.5 text-right text-indigo-600">₹{Number(selectedPOForView.tax_amount || 0).toFixed(2)}</td>
                         <td className="p-2.5 text-right font-bold">₹{Number(selectedPOForView.total_amount).toFixed(2)}</td>
                       </tr>
                     )}
@@ -2312,62 +2141,17 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </table>
               </div>
 
-              {/* Total Summary with Tax Flow Breakdown */}
+              {/* Approximate Grand Total Summary (no tax breakdown) */}
               <div className="flex justify-end pt-2">
                 <div className="w-full sm:w-80 space-y-2 text-xs">
                   <div className="flex justify-between text-slate-600">
-                    <span>Taxable Subtotal:</span>
-                    <span>₹{Number(selectedPOForView.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-
-                  {/* Statutory Tax Flow Breakdown in Printable view */}
-                  {(() => {
-                    const items = selectedPOForView.items || [];
-                    const taxSlabs: { [rate: number]: { taxable: number; tax: number } } = {};
-                    if (items.length > 0) {
-                      items.forEach(it => {
-                        const r = Number(it.tax_percent) || 0;
-                        if (!taxSlabs[r]) taxSlabs[r] = { taxable: 0, tax: 0 };
-                        taxSlabs[r].taxable += Number(it.taxable_amount) || 0;
-                        taxSlabs[r].tax += Number(it.tax_amount) || 0;
-                      });
-                    } else if (selectedPOForView.tax_amount) {
-                      taxSlabs[5] = { taxable: Number(selectedPOForView.subtotal || 0), tax: Number(selectedPOForView.tax_amount) };
-                    }
-                    const slabs = Object.entries(taxSlabs);
-
-                    return (
-                      <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200/70 space-y-1.5 text-[11px]">
-                        <div className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">
-                          Statutory Tax Breakdown:
-                        </div>
-                        {slabs.map(([rateStr, val]) => {
-                          const rate = Number(rateStr);
-                          const halfRate = rate / 2;
-                          const halfTax = val.tax / 2;
-                          return (
-                            <div key={rateStr} className="space-y-0.5 text-slate-600">
-                              <div className="flex justify-between font-medium">
-                                <span>GST {rate}% (Taxable: ₹{val.taxable.toFixed(2)}):</span>
-                                <span className="font-bold text-slate-900">₹{val.tax.toFixed(2)}</span>
-                              </div>
-                              <div className="flex justify-between text-[10px] text-slate-500 pl-2">
-                                <span>• CGST ({halfRate}%): ₹{halfTax.toFixed(2)}</span>
-                                <span>• SGST ({halfRate}%): ₹{halfTax.toFixed(2)}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
-
-                  <div className="flex justify-between text-slate-700 font-semibold">
-                    <span>Total GST Tax Amount:</span>
-                    <span className="text-indigo-600">₹{Number(selectedPOForView.tax_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                    <span>Total Quantity:</span>
+                    <span className="font-semibold text-slate-900">
+                      {(selectedPOForView.items || []).reduce((sum, it) => sum + (Number(it.quantity_ordered) || 0), 0)} pcs
+                    </span>
                   </div>
                   <div className="flex justify-between text-sm font-extrabold text-slate-900 border-t pt-2">
-                    <span>Grand Total:</span>
+                    <span>Grand Total (Approx.):</span>
                     <span>₹{Number(selectedPOForView.total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                   </div>
                 </div>
@@ -2387,181 +2171,225 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       )}
 
       {/* Live Camera Viewfinder Dialog for Individual Dress / Line Item */}
-      {activeItemCameraIndex !== null && (
+      {activeItemCamera !== null && (
         <CameraCaptureDialog
           isOpen={true}
-          onClose={() => setActiveItemCameraIndex(null)}
-          title={`Snap Dress Photo: ${lineItems[activeItemCameraIndex]?.item_name || `Line Item #${activeItemCameraIndex + 1}`}`}
+          onClose={() => setActiveItemCamera(null)}
+          title={`Snap Dress Photo: ${lineItems[activeItemCamera.index]?.item_name || `Product #${activeItemCamera.index + 1}`}`}
           onPhotoCaptured={(file, previewUrl) => {
-            const idx = activeItemCameraIndex;
-            setActiveItemCameraIndex(null);
-            if (idx !== null) {
-              const existingItem = lineItemsRef.current[idx];
-              setSnapOptionsModal({
-                index: idx,
-                previewUrl,
-                colour: existingItem?.c4_colour || '',
-                setOption: existingItem?.c1_brand || '',
-                costRate: existingItem?.unit_price ? String(existingItem.unit_price) : ''
-              });
-              void handleCaptureItemPhoto(idx, file, previewUrl);
-            }
+            const { index: idx, mode } = activeItemCamera;
+            setActiveItemCamera(null);
+            const existingItem = lineItemsRef.current[idx];
+            setSnapOptionsModal({
+              index: idx,
+              previewUrl,
+              colour: existingItem?.c4_colour || '',
+              setOption: existingItem?.c1_brand || '',
+              costRate: existingItem?.unit_price ? String(existingItem.unit_price) : ''
+            });
+            void handleCaptureItemPhoto(idx, file, previewUrl, mode);
           }}
         />
       )}
 
-      {/* Optional Colour, Set, Cost Rate & Add Other Pic Dialog triggered after snapping a photo */}
-      {snapOptionsModal && (
-        <div
-          className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setSnapOptionsModal(null)}
-        >
+      {/* Optional Colour, Set, Cost Rate & Add Another Pic (same item) Dialog */}
+      {snapOptionsModal && (() => {
+        const modalItem = lineItems[snapOptionsModal.index];
+        const [modalStartSize, modalEndSize] = parseSizeRange(modalItem?.c2_size);
+        const modalAutoQty = computeAutoQuantity(
+          modalStartSize,
+          modalEndSize,
+          snapOptionsModal.colour,
+          snapOptionsModal.setOption
+        );
+        const modalPhotos = parsePhotoList(modalItem?.photo_uri);
+        const displayThumbs = modalPhotos.length > 0 ? modalPhotos : [snapOptionsModal.previewUrl];
+
+        const buildItemUpdates = (): Partial<PurchaseOrderItem> => {
+          const parsedRate =
+            snapOptionsModal.costRate.trim() === '' ? 0 : Number(snapOptionsModal.costRate) || 0;
+          return {
+            c4_colour: snapOptionsModal.colour.trim(),
+            c1_brand: snapOptionsModal.setOption.trim(),
+            unit_price: parsedRate,
+            ...(modalAutoQty ? { quantity_ordered: modalAutoQty.totalQty } : {})
+          };
+        };
+
+        return (
           <div
-            className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setSnapOptionsModal(null)}
           >
-            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src={snapOptionsModal.previewUrl}
-                  alt="Snapped dress"
-                  className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
-                />
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Photo Details (Optional)</h3>
-                  <p className="text-[11px] text-slate-500">Product #{snapOptionsModal.index + 1}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSnapOptionsModal(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Colour <span className="text-slate-400 font-normal">(Optional)</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Red, Navy Blue, Assorted"
-                  value={snapOptionsModal.colour}
-                  onChange={(e) =>
-                    setSnapOptionsModal((prev) => (prev ? { ...prev, colour: e.target.value } : null))
-                  }
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Set Option <span className="text-slate-400 font-normal">(Optional)</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Full Set, 4 Pcs Set, Top & Bottom"
-                  value={snapOptionsModal.setOption}
-                  onChange={(e) =>
-                    setSnapOptionsModal((prev) => (prev ? { ...prev, setOption: e.target.value } : null))
-                  }
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-                <div className="flex flex-wrap gap-1.5 mt-1.5">
-                  {['Full Set', '2 Pcs', '3 Pcs', '4 Pcs', '6 Pcs'].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() =>
-                        setSnapOptionsModal((prev) => (prev ? { ...prev, setOption: preset } : null))
-                      }
-                      className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors ${
-                        snapOptionsModal.setOption === preset
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Cost Rate (₹) <span className="text-slate-400 font-normal">(Optional)</span>
-                </label>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="0.01"
-                  placeholder="0"
-                  value={snapOptionsModal.costRate}
-                  onChange={(e) =>
-                    setSnapOptionsModal((prev) => (prev ? { ...prev, costRate: e.target.value } : null))
-                  }
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              {/* Third option: Small + button to snap another product in the same size & colour */}
-              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80">
-                <div className="min-w-0 pr-2">
-                  <div className="text-xs font-semibold text-slate-700">Add other pic</div>
-                  <div className="text-[10px] text-slate-400">Same size &amp; colour as new product</div>
+            <div
+              className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-1 overflow-x-auto max-w-[140px]">
+                    {displayThumbs.map((thumb, tIdx) => (
+                      <img
+                        key={`${tIdx}-${thumb.slice(0, 20)}`}
+                        src={thumb}
+                        alt={`Snapped ${tIdx + 1}`}
+                        className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
+                      />
+                    ))}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900">Photo Details (Optional)</h3>
+                    <p className="text-[11px] text-slate-500">
+                      Product #{snapOptionsModal.index + 1} ({displayThumbs.length} {displayThumbs.length === 1 ? 'pic' : 'pics'})
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    const parsedRate =
-                      snapOptionsModal.costRate.trim() === '' ? 0 : Number(snapOptionsModal.costRate) || 0;
-                    openCameraWithClonedItem(snapOptionsModal.index, {
-                      c4_colour: snapOptionsModal.colour.trim(),
-                      c1_brand: snapOptionsModal.setOption.trim(),
-                      unit_price: parsedRate
-                    });
-                  }}
-                  title="Add other pic (same size & colour)"
-                  aria-label="Add other pic in same size and colour"
-                  className="w-7 h-7 shrink-0 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-xs transition-transform active:scale-95"
+                  onClick={() => setSnapOptionsModal(null)}
+                  className="p-1 text-slate-400 hover:text-slate-600 rounded-lg shrink-0"
                 >
-                  <Plus className="w-4 h-4" />
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Colour <span className="text-slate-400 font-normal">(Optional — count or name)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 2 or Red, Navy"
+                    value={snapOptionsModal.colour}
+                    onChange={(e) =>
+                      setSnapOptionsModal((prev) => (prev ? { ...prev, colour: e.target.value } : null))
+                    }
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {['1', '2', '3', '4', '5', '6'].map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() =>
+                          setSnapOptionsModal((prev) => (prev ? { ...prev, colour: cnt } : null))
+                        }
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          snapOptionsModal.colour === cnt
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {cnt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Set Option <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 2 or Full Set, 4 Pcs"
+                    value={snapOptionsModal.setOption}
+                    onChange={(e) =>
+                      setSnapOptionsModal((prev) => (prev ? { ...prev, setOption: e.target.value } : null))
+                    }
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {['1', '2', '3', '4', '6', 'Full Set'].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() =>
+                          setSnapOptionsModal((prev) => (prev ? { ...prev, setOption: preset } : null))
+                        }
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          snapOptionsModal.setOption === preset
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Cost Rate (₹) <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    placeholder="0"
+                    value={snapOptionsModal.costRate}
+                    onChange={(e) =>
+                      setSnapOptionsModal((prev) => (prev ? { ...prev, costRate: e.target.value } : null))
+                    }
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                {modalAutoQty && (
+                  <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-semibold flex items-center justify-between">
+                    <span>
+                      Auto Qty ({modalAutoQty.sizeCount} {modalAutoQty.sizeCount === 1 ? 'size' : 'sizes'} × {modalAutoQty.colourCount} colour × {modalAutoQty.setCount} set)
+                    </span>
+                    <span className="text-xs font-extrabold text-emerald-900">
+                      {modalAutoQty.totalQty} pcs
+                    </span>
+                  </div>
+                )}
+
+                {/* Third option: Small + button to add another photo for THIS SAME product */}
+                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div className="min-w-0 pr-2">
+                    <div className="text-xs font-semibold text-slate-700">Add other pic</div>
+                    <div className="text-[10px] text-slate-400">Add another photo for this item</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openCameraForSameItem(snapOptionsModal.index, buildItemUpdates())}
+                    title="Add another photo for this item"
+                    aria-label="Add another photo for this item"
+                    className="w-7 h-7 shrink-0 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-xs transition-transform active:scale-95"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setSnapOptionsModal(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Skip
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateLineItem(snapOptionsModal.index, buildItemUpdates());
+                    setSnapOptionsModal(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs"
+                >
+                  Save Details
                 </button>
               </div>
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setSnapOptionsModal(null)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
-              >
-                Skip
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const parsedRate =
-                    snapOptionsModal.costRate.trim() === '' ? 0 : Number(snapOptionsModal.costRate) || 0;
-                  updateLineItem(snapOptionsModal.index, {
-                    c4_colour: snapOptionsModal.colour.trim(),
-                    c1_brand: snapOptionsModal.setOption.trim(),
-                    unit_price: parsedRate
-                  });
-                  setSnapOptionsModal(null);
-                }}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs"
-              >
-                Save Details
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Hidden file input for Line Item file uploads */}
       <input

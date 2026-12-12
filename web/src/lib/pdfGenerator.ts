@@ -4,6 +4,7 @@ import { Share } from '@capacitor/share';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { PurchaseOrder, Supplier, CompanyProfile } from '../types';
+import { getPrimaryPhoto } from './photoList';
 
 const imageCache = new Map<string, Promise<string | null>>();
 
@@ -294,8 +295,7 @@ export function generatePurchaseOrderPDF(
 
     const qty = Number(item.quantity_ordered) || 0;
     const unitPrice = Number(item.unit_price) || 0;
-    const taxRate = Number(item.tax_percent) || 0;
-    const total = Number(item.total_price) || (qty * unitPrice * (1 + taxRate / 100));
+    const total = Number(item.total_price) || qty * unitPrice;
 
     if (hasAnyImages) {
       return [
@@ -304,7 +304,6 @@ export function generatePurchaseOrderPDF(
         parts.join('\n'),
         `${qty} pcs`,
         `Rs. ${unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-        `${taxRate}%`,
         `Rs. ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
       ];
     }
@@ -314,38 +313,35 @@ export function generatePurchaseOrderPDF(
       parts.join('\n'),
       `${qty} pcs`,
       `Rs. ${unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-      `${taxRate}%`,
       `Rs. ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     ];
   });
 
   const tableHeaders = hasAnyImages
-    ? [['#', 'Dress Photo', 'Design / Item', 'Qty', 'Unit Price', 'GST', 'Total Amount']]
-    : [['#', 'Design / Item', 'Qty', 'Unit Price', 'GST', 'Total Amount']];
+    ? [['#', 'Dress Photo', 'Design / Item', 'Qty', 'Unit Price', 'Approx. Total']]
+    : [['#', 'Design / Item', 'Qty', 'Unit Price', 'Approx. Total']];
 
   const columnStylesConfig: any = hasAnyImages
     ? {
         0: { halign: 'center', cellWidth: 8 },
         1: { halign: 'center', cellWidth: 20, minCellHeight: 18 },
         2: { halign: 'left' },
-        3: { halign: 'center', cellWidth: 16 },
-        4: { halign: 'right', cellWidth: 26 },
-        5: { halign: 'center', cellWidth: 14 },
-        6: { halign: 'right', cellWidth: 30, fontStyle: 'bold' }
+        3: { halign: 'center', cellWidth: 18 },
+        4: { halign: 'right', cellWidth: 28 },
+        5: { halign: 'right', cellWidth: 32, fontStyle: 'bold' }
       }
     : {
         0: { halign: 'center', cellWidth: 10 },
         1: { halign: 'left' },
-        2: { halign: 'center', cellWidth: 20 },
-        3: { halign: 'right', cellWidth: 28 },
-        4: { halign: 'center', cellWidth: 16 },
-        5: { halign: 'right', cellWidth: 32, fontStyle: 'bold' }
+        2: { halign: 'center', cellWidth: 22 },
+        3: { halign: 'right', cellWidth: 30 },
+        4: { halign: 'right', cellWidth: 34, fontStyle: 'bold' }
       };
 
   autoTable(doc, {
     startY: currentY,
     head: tableHeaders,
-    body: tableData.length > 0 ? tableData : [['-', 'No items added to this PO', '-', '-', '-', '-']],
+    body: tableData.length > 0 ? tableData : [['-', 'No items added to this PO', '-', '-', '-']],
     theme: 'grid',
     headStyles: {
       fillColor: primaryColor,
@@ -424,56 +420,34 @@ export function generatePurchaseOrderPDF(
     doc.text(noteLines, margin, summaryY + 7);
   }
 
-  // Right Box: Financial Summary
+  // Right Box: Approximate Total Summary (no tax breakdown)
   doc.setFillColor(...lightBg);
   doc.setDrawColor(...borderColor);
-  doc.roundedRect(summaryX, summaryY, summaryBoxWidth, 38, 2, 2, 'FD');
+  doc.roundedRect(summaryX, summaryY, summaryBoxWidth, 22, 2, 2, 'FD');
 
-  const subtotal = Number(po.subtotal || 0);
-  const taxAmount = Number(po.tax_amount || 0);
-  const grandTotal = Number(po.total_amount || 0);
-  const cgst = taxAmount / 2;
-  const sgst = taxAmount / 2;
+  const grandTotal = Number(po.total_amount || po.subtotal || 0);
+  const totalQty = tableItems.reduce((sum, item) => sum + (Number(item.quantity_ordered) || 0), 0);
 
-  let rowY = summaryY + 6;
+  let rowY = summaryY + 7;
   doc.setFontSize(8);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);
+  doc.text('Total Quantity:', summaryX + 4, rowY);
+  doc.text(`${totalQty} pcs`, summaryX + summaryBoxWidth - 4, rowY, { align: 'right' });
 
-  // Subtotal
-  doc.text('Taxable Subtotal:', summaryX + 4, rowY);
-  doc.text(`Rs. ${subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, summaryX + summaryBoxWidth - 4, rowY, { align: 'right' });
-
-  // CGST
-  rowY += 5;
-  doc.text('CGST (Central):', summaryX + 4, rowY);
-  doc.text(`Rs. ${cgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, summaryX + summaryBoxWidth - 4, rowY, { align: 'right' });
-
-  // SGST
-  rowY += 5;
-  doc.text('SGST (State):', summaryX + 4, rowY);
-  doc.text(`Rs. ${sgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, summaryX + summaryBoxWidth - 4, rowY, { align: 'right' });
-
-  // Total Tax
-  rowY += 5;
-  doc.text('Total GST Tax:', summaryX + 4, rowY);
-  doc.text(`Rs. ${taxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, summaryX + summaryBoxWidth - 4, rowY, { align: 'right' });
-
-  // Divider
-  rowY += 3;
+  rowY += 4;
   doc.setDrawColor(...borderColor);
   doc.line(summaryX + 4, rowY, summaryX + summaryBoxWidth - 4, rowY);
 
-  // Grand Total Banner
   rowY += 6;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(...accentColor);
-  doc.text('Grand Total:', summaryX + 4, rowY);
+  doc.text('Approx. Total:', summaryX + 4, rowY);
   doc.text(`Rs. ${grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, summaryX + summaryBoxWidth - 4, rowY, { align: 'right' });
 
   // --- SIGNATORY & FOOTER SECTION ---
-  const footerY = Math.max(summaryY + 45, pageHeight - 32);
+  const footerY = Math.max(summaryY + 32, pageHeight - 32);
 
   // Bank Details (if present)
   if (company?.bank_name && company?.account_number) {
@@ -522,7 +496,9 @@ export async function downloadPurchaseOrderPDF(
   company?: CompanyProfile | null
 ): Promise<void> {
   const items = po.items || [];
-  const imagePromises = items.map(item => loadImageAsBase64(item.photo_uri || po.photo_uri));
+  const imagePromises = items.map(item =>
+    loadImageAsBase64(getPrimaryPhoto(item.photo_uri) || getPrimaryPhoto(po.photo_uri))
+  );
   const resolvedImages = await Promise.all(imagePromises);
 
   const doc = generatePurchaseOrderPDF(po, supplier, company, resolvedImages);
@@ -561,7 +537,9 @@ export async function getPurchaseOrderPDFBlob(
   company?: CompanyProfile | null
 ): Promise<Blob> {
   const items = po.items || [];
-  const imagePromises = items.map(item => loadImageAsBase64(item.photo_uri || po.photo_uri));
+  const imagePromises = items.map(item =>
+    loadImageAsBase64(getPrimaryPhoto(item.photo_uri) || getPrimaryPhoto(po.photo_uri))
+  );
   const resolvedImages = await Promise.all(imagePromises);
 
   const doc = generatePurchaseOrderPDF(po, supplier, company, resolvedImages);

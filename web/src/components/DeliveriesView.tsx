@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { PurchaseOrder, PurchaseOrderItem, User } from '../types';
 import { supabase } from '../lib/supabase';
+import { getPrimaryPhoto } from '../lib/photoList';
 
 interface DeliveriesViewProps {
   orders: PurchaseOrder[];
@@ -423,7 +424,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   <tbody className="divide-y divide-slate-100">
                     {receivingItems.map((item, idx) => {
                       const isComplete = item.quantity_received >= item.quantity_ordered;
-                      const dressPhoto = item.photo_uri || selectedOrder?.photo_uri;
+                      const dressPhoto = getPrimaryPhoto(item.photo_uri) || getPrimaryPhoto(selectedOrder?.photo_uri);
                       return (
                         <tr key={idx} className="hover:bg-slate-50/50 align-middle">
                           <td className="p-2.5 text-center">
