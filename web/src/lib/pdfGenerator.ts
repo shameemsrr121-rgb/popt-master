@@ -8,8 +8,8 @@ import { ExpandedPoPhotoRow, expandPoItemsPerPic } from './photoList';
 const imageCache = new Map<string, Promise<string | null>>();
 
 /**
- * Downscales any image (Blob or data URL) to a sharp JPEG (max 480px)
- * so jsPDF renders large mobile-readable item photos cleanly without memory bloat.
+ * Downscales any image (Blob or data URL) to a crisp JPEG (max 960px)
+ * so single-pic-per-page PDFs render sharp on mobile without memory bloat.
  */
 async function toCompactPdfJpeg(sourceUrl: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -17,7 +17,7 @@ async function toCompactPdfJpeg(sourceUrl: string): Promise<string | null> {
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
-        const maxDim = 480;
+        const maxDim = 960;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           if (width > height) {
@@ -39,7 +39,7 @@ async function toCompactPdfJpeg(sourceUrl: string): Promise<string | null> {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
       } catch {
         resolve(sourceUrl.startsWith('data:image/jpeg') ? sourceUrl : null);
       }
@@ -204,7 +204,7 @@ export function generatePurchaseOrderPDF(
 
   // --- VENDOR & DELIVERY BOXES ---
   currentY += 4;
-  const boxHeight = 30;
+  const boxHeight = 27;
   const boxWidth = (contentWidth - 6) / 2;
 
   doc.setFillColor(...lightBg);
@@ -263,24 +263,47 @@ export function generatePurchaseOrderPDF(
   }
   doc.text('Order Type: Approximate PO', shipBoxX + 4, currentY + 19.5);
 
-  currentY += boxHeight + 6;
+  currentY += boxHeight + 5;
 
-  // --- MOBILE-FRIENDLY PER-PIC CARDS (BIGGER PHOTO + DETAILS BELOW PIC) ---
+  // --- SINGLE PIC PER PAGE LAYOUT (LARGE FULL-PAGE PHOTO + DETAILS BELOW) ---
   const rows = expandedRowsOverride ?? expandPoItemsPerPic(po);
 
   rows.forEach((row, index) => {
     const { item, colour, setOption, qty, unitPrice, total } = row;
     const itemImg = itemImages ? itemImages[index] : null;
     const hasImg = !!itemImg;
-    const photoAreaH = hasImg ? 64 : 0;
-    const headerH = 9;
-    const detailsH = 26;
-    const cardHeight = headerH + photoAreaH + detailsH + 4;
+    const isLastRow = index === rows.length - 1;
 
-    if (currentY + cardHeight > pageHeight - 14) {
+    if (index > 0) {
       doc.addPage();
-      currentY = 14;
+      // Top Accent Bar on continuation page
+      doc.setFillColor(...accentColor);
+      doc.rect(0, 0, pageWidth, 4, 'F');
+
+      // Compact page header showing PO# & item counter
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(...primaryColor);
+      doc.text(`${po.po_number || 'PO'}  •  ${supplier?.name || po.supplier_name || 'Vendor'}`, margin, 11);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...accentColor);
+      doc.text(`Item ${index + 1} of ${rows.length}`, pageWidth - margin, 11, { align: 'right' });
+
+      doc.setDrawColor(...borderColor);
+      doc.setLineWidth(0.35);
+      doc.line(margin, 13.5, pageWidth - margin, 13.5);
+      currentY = 17;
     }
+
+    const headerH = 10;
+    const detailsH = 34;
+    const summaryReserve = isLastRow ? 60 : 0;
+    const availableHeight = pageHeight - 12 - summaryReserve - currentY;
+    const minCardHeight = headerH + (hasImg ? 85 : 0) + detailsH + 4;
+    const cardHeight = hasImg ? Math.max(minCardHeight, availableHeight) : headerH + detailsH + 6;
+    const photoAreaH = hasImg ? Math.max(70, cardHeight - headerH - detailsH - 4) : 0;
 
     const designLabel = getDesignLabel(item);
     const deptDiv = [
@@ -291,7 +314,7 @@ export function generatePurchaseOrderPDF(
     // Card outer container
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(...borderColor);
-    doc.setLineWidth(0.35);
+    doc.setLineWidth(0.4);
     doc.roundedRect(margin, currentY, contentWidth, cardHeight, 2.5, 2.5, 'FD');
 
     // Card top header strip
@@ -300,26 +323,26 @@ export function generatePurchaseOrderPDF(
     doc.rect(margin, currentY + headerH - 2, contentWidth, 2, 'F');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(10.5);
     doc.setTextColor(...primaryColor);
     const titleLeft = `#${index + 1}  ${designLabel}${deptDiv ? `  (${deptDiv})` : ''}`;
-    doc.text(titleLeft, margin + 4, currentY + 6.2);
+    doc.text(titleLeft, margin + 4, currentY + 6.8);
 
     doc.setTextColor(...accentColor);
     doc.text(
       `Rs. ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       pageWidth - margin - 4,
-      currentY + 6.2,
+      currentY + 6.8,
       { align: 'right' }
     );
 
     let innerY = currentY + headerH + 2;
 
-    // Large centered photo
+    // Large centered single-page photo
     if (hasImg && itemImg) {
-      const boxW = contentWidth - 16;
-      const boxH = 60;
-      const boxX = margin + 8;
+      const boxW = contentWidth - 10;
+      const boxH = photoAreaH - 3;
+      const boxX = margin + 5;
 
       doc.setFillColor(248, 250, 252);
       doc.roundedRect(boxX, innerY, boxW, boxH, 2, 2, 'F');
@@ -344,7 +367,7 @@ export function generatePurchaseOrderPDF(
       innerY += photoAreaH;
     }
 
-    // Details directly BELOW the pic (large crisp mobile-readable grid)
+    // Details directly BELOW the pic (large crisp mobile-readable grid with line wrapping)
     const colW = (contentWidth - 8) / 3;
     const x1 = margin + 4;
     const x2 = margin + 4 + colW;
@@ -352,38 +375,39 @@ export function generatePurchaseOrderPDF(
 
     const drawField = (label: string, value: string, x: number, y: number, boldAccent = false) => {
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
+      doc.setFontSize(8);
       doc.setTextColor(100, 116, 139);
       doc.text(label.toUpperCase(), x, y);
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
+      doc.setFontSize(10.5);
       if (boldAccent) {
         doc.setTextColor(...accentColor);
       } else {
         doc.setTextColor(...primaryColor);
       }
-      doc.text(value, x, y + 4.5);
+      const wrapped = doc.splitTextToSize(value || '—', colW - 4);
+      doc.text(wrapped.slice(0, 2), x, y + 4.8);
     };
 
     // Row 1 below pic: Size | Colour | Set
-    drawField('Size', item.c2_size || '—', x1, innerY + 3.5);
-    drawField('Colour', colour || '—', x2, innerY + 3.5);
-    drawField('Set', setOption || '—', x3, innerY + 3.5);
+    drawField('Size', item.c2_size || '—', x1, innerY + 4.5);
+    drawField('Colour', colour || '—', x2, innerY + 4.5);
+    drawField('Set', setOption || '—', x3, innerY + 4.5);
 
     // Row 2 below pic: Qty | Cost Rate | Approx. Total
-    drawField('Quantity', `${qty} pcs`, x1, innerY + 15);
+    drawField('Quantity', `${qty} pcs`, x1, innerY + 19.5);
     drawField(
       'Cost Rate',
       `Rs. ${unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       x2,
-      innerY + 15
+      innerY + 19.5
     );
     drawField(
       'Approx. Total',
       `Rs. ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       x3,
-      innerY + 15,
+      innerY + 19.5,
       true
     );
 
@@ -466,7 +490,7 @@ export function generatePurchaseOrderPDF(
   );
 
   // --- SIGNATORY & FOOTER SECTION ---
-  const footerY = Math.max(summaryY + 32, pageHeight - 28);
+  const footerY = Math.max(summaryY + 28, pageHeight - 30);
 
   if (company?.bank_name && company?.account_number) {
     doc.setFont('helvetica', 'normal');
