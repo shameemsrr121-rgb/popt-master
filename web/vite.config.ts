@@ -43,11 +43,22 @@ export default defineConfig({
     },
     rollupOptions: {
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom'],
-          'supabase-vendor': ['@supabase/supabase-js'],
-          'capacitor-vendor': ['@capacitor/core'],
-          'pdf-vendor': ['jspdf'],
+        manualChunks(id) {
+          const norm = id.replace(/\\/g, '/');
+          if (
+            norm.includes('/node_modules/react/') ||
+            norm.includes('/node_modules/react-dom/') ||
+            norm.includes('/node_modules/scheduler/')
+          ) {
+            return 'react-vendor';
+          }
+          if (norm.includes('/node_modules/@supabase/')) {
+            return 'supabase-vendor';
+          }
+          if (norm.includes('/node_modules/@capacitor/core/')) {
+            return 'capacitor-vendor';
+          }
+          return undefined;
         },
       },
     },
