@@ -7,8 +7,7 @@ import {
   Supplier, 
   Location, 
   InventoryItem, 
-  PurchaseOrder, 
-  TaxRule
+  PurchaseOrder
 } from './types';
 import { Navbar } from './components/Navbar';
 import { DashboardView } from './components/DashboardView';
@@ -53,7 +52,6 @@ export function App() {
   const [suppliers, setSuppliers] = useState<Supplier[]>(() => initialCache?.suppliers ?? []);
   const [locations, setLocations] = useState<Location[]>(() => initialCache?.locations ?? []);
   const [inventory, setInventory] = useState<InventoryItem[]>(() => initialCache?.inventory ?? []);
-  const [taxRules, setTaxRules] = useState<TaxRule[]>(() => initialCache?.taxRules ?? []);
   const [isLoading, setIsLoading] = useState<boolean>(
     () => !(initialCache && initialCache.updatedAt > 0)
   );
@@ -85,17 +83,6 @@ export function App() {
     if (inventoryData) {
       setInventory(inventoryData);
       writeAppCache(userIdRef.current, { inventory: inventoryData });
-    }
-  }, []);
-
-  const fetchTaxRulesOnly = useCallback(async () => {
-    const { data: taxRulesData } = await supabase
-      .from('category_tax_rules')
-      .select('*')
-      .order('id', { ascending: true });
-    if (taxRulesData) {
-      setTaxRules(taxRulesData);
-      writeAppCache(userIdRef.current, { taxRules: taxRulesData });
     }
   }, []);
 
@@ -143,24 +130,12 @@ export function App() {
         }
       });
 
-      const taxRulesPromise = supabase
-        .from('category_tax_rules')
-        .select('*')
-        .order('id', { ascending: true })
-        .then(({ data }) => {
-          if (data) {
-            setTaxRules(data);
-            writeAppCache(uid, { taxRules: data });
-          }
-        });
-
       await Promise.all([
         profilePromise,
         ordersPromise,
         suppliersPromise,
         locationsPromise,
         inventoryPromise,
-        taxRulesPromise,
       ]);
     } catch (err) {
       console.error('Error fetching Supabase data:', err);
@@ -183,7 +158,6 @@ export function App() {
     setSuppliers([]);
     setLocations([]);
     setInventory([]);
-    setTaxRules([]);
     setIsLoading(true);
     localStorage.removeItem('popt_user_session');
     sessionStorage.removeItem('popt_user_session');
@@ -202,7 +176,6 @@ export function App() {
         if (cached.suppliers.length > 0) setSuppliers(cached.suppliers);
         if (cached.locations.length > 0) setLocations(cached.locations);
         if (cached.inventory.length > 0) setInventory(cached.inventory);
-        if (cached.taxRules.length > 0) setTaxRules(cached.taxRules);
         setIsLoading(false);
       }
     }
@@ -270,11 +243,6 @@ export function App() {
         { event: '*', schema: 'public', table: 'inventory' },
         () => scheduleTargetedRefresh('inv', fetchInventoryOnly)
       )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'category_tax_rules' },
-        () => scheduleTargetedRefresh('tax', fetchTaxRulesOnly)
-      )
       .subscribe();
 
     return () => {
@@ -289,7 +257,7 @@ export function App() {
       refreshTimersRef.current = {};
       supabase.removeChannel(channel);
     };
-  }, [currentUserId, fetchData, fetchOrdersOnly, fetchInventoryOnly, fetchTaxRulesOnly, handleLogout]);
+  }, [currentUserId, fetchData, fetchOrdersOnly, fetchInventoryOnly, handleLogout]);
 
   const handleLoginSuccess = (user: User, rememberMe = true) => {
     setCurrentUser(user);
@@ -372,7 +340,6 @@ export function App() {
             suppliers={suppliers}
             locations={locations}
             inventory={inventory}
-            taxRules={taxRules}
             companyProfile={companyProfile}
             currentUser={currentUser}
             onRefresh={fetchData}
@@ -411,7 +378,6 @@ export function App() {
           <SettingsView
             companyProfile={companyProfile}
             currentUser={currentUser}
-            taxRules={taxRules}
             onRefresh={fetchData}
           />
         )}

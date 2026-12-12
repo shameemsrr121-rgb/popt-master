@@ -295,7 +295,7 @@ export function generatePurchaseOrderPDF(
 
     const qty = Number(item.quantity_ordered) || 0;
     const unitPrice = Number(item.unit_price) || 0;
-    const total = Number(item.total_price) || qty * unitPrice;
+    const total = qty * unitPrice;
 
     if (hasAnyImages) {
       return [
@@ -425,7 +425,13 @@ export function generatePurchaseOrderPDF(
   doc.setDrawColor(...borderColor);
   doc.roundedRect(summaryX, summaryY, summaryBoxWidth, 22, 2, 2, 'FD');
 
-  const grandTotal = Number(po.total_amount || po.subtotal || 0);
+  const grandTotal =
+    tableItems.length > 0
+      ? tableItems.reduce(
+          (sum, it) => sum + (Number(it.quantity_ordered) || 0) * (Number(it.unit_price) || 0),
+          0
+        )
+      : Number(po.subtotal || po.total_amount || 0);
   const totalQty = tableItems.reduce((sum, item) => sum + (Number(item.quantity_ordered) || 0), 0);
 
   let rowY = summaryY + 7;

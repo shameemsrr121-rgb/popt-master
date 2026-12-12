@@ -10,8 +10,6 @@ const BACKUP_TABLES = [
   'inventory',
   'purchase_orders',
   'po_items',
-  'po_tax_breakdowns',
-  'category_tax_rules',
   'store_hierarchy'
 ] as const;
 

@@ -243,16 +243,8 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Store Classification Architecture</h3>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Strict 3-Level Cascading Hierarchy: <strong className="text-indigo-900">Division</strong> &rarr; <strong className="text-indigo-900">Section</strong> &rarr; <strong className="text-indigo-900">Department</strong> + <strong className="text-indigo-900">Tax Type</strong>.
+                  Strict 3-Level Cascading Hierarchy: <strong className="text-indigo-900">Division</strong> &rarr; <strong className="text-indigo-900">Section</strong> &rarr; <strong className="text-indigo-900">Department</strong> + <strong className="text-indigo-900">Category Type</strong>.
                 </p>
-                <div className="flex flex-wrap items-center gap-3 mt-2 text-xs">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-white rounded-lg border border-slate-200 text-slate-700 shadow-2xs">
-                    🧵 <strong>Textile:</strong> Flat 5% GST (Fabrics, Sarees, Handlooms)
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-white rounded-lg border border-slate-200 text-slate-700 shadow-2xs">
-                    👔 <strong>Readymade:</strong> 5% GST (&lt; ₹2,500) | 18% GST (&ge; ₹2,500)
-                  </span>
-                </div>
               </div>
             </div>
 
@@ -275,7 +267,7 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
                     <th className="py-3 px-4">Level 1: Division</th>
                     <th className="py-3 px-4">Level 2: Section</th>
                     <th className="py-3 px-4">Level 3: Department</th>
-                    <th className="py-3 px-4">Tax Type &amp; Statutory GST Rule</th>
+                    <th className="py-3 px-4">Category Type</th>
                     {isAdmin && <th className="py-3 px-4 text-right">Actions</th>}
                   </tr>
                 </thead>
@@ -300,11 +292,11 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
                       <td className="py-3.5 px-4">
                         {item.type === 'Textile' ? (
                           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-200">
-                            🧵 Textile &bull; Flat 5% GST
+                            🧵 Textile
                           </div>
                         ) : (
                           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-900 border border-blue-200">
-                            👔 Readymade &bull; Slabs (5% &lt; ₹2500, 18% &ge; ₹2500)
+                            👔 Readymade
                           </div>
                         )}
                       </td>
@@ -444,7 +436,7 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700">Tax Type *</label>
+                <label className="text-xs font-semibold text-slate-700">Category Type *</label>
                 <div className="grid grid-cols-2 gap-2 mt-1">
                   <label className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer text-xs font-semibold ${
                     newHType === 'Textile' ? 'bg-amber-50 border-amber-400 text-amber-900' : 'bg-white border-slate-200'
@@ -455,7 +447,7 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
                       checked={newHType === 'Textile'}
                       onChange={() => setNewHType('Textile')}
                     />
-                    🧵 Textile (5%)
+                    🧵 Textile
                   </label>
                   <label className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer text-xs font-semibold ${
                     newHType === 'Readymade' ? 'bg-blue-50 border-blue-400 text-blue-900' : 'bg-white border-slate-200'

@@ -25,7 +25,7 @@ import {
   Layers,
   RefreshCw
 } from 'lucide-react';
-import { PurchaseOrder, PurchaseOrderItem, Supplier, Location, InventoryItem, CompanyProfile, User, TaxRule, StoreHierarchyItem } from '../types';
+import { PurchaseOrder, PurchaseOrderItem, Supplier, Location, InventoryItem, CompanyProfile, User, StoreHierarchyItem } from '../types';
 import { supabase, uploadPoAttachment, fileToOptimizedDataUrl } from '../lib/supabase';
 import { sharePurchaseOrderOnWhatsApp } from '../lib/whatsappShare';
 import { getStoreHierarchy, getCachedStoreHierarchy } from '../lib/storeHierarchy';
@@ -55,7 +55,6 @@ interface PurchaseOrdersViewProps {
   suppliers: Supplier[];
   locations: Location[];
   inventory: InventoryItem[];
-  taxRules?: TaxRule[];
   companyProfile: CompanyProfile | null;
   currentUser: User | null;
   onRefresh: () => void;
@@ -70,7 +69,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   suppliers,
   locations,
   inventory,
-  taxRules = [],
   companyProfile,
   currentUser,
   onRefresh,
@@ -93,7 +91,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [autoDivision, setAutoDivision] = useState('');
   const [autoSection, setAutoSection] = useState('');
-  const [autoTaxType, setAutoTaxType] = useState<'Textile' | 'Readymade'>('Readymade');
 
   const departmentOptions = useMemo(
     () =>
@@ -235,7 +232,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     if (match) {
       setAutoDivision(match.division);
       setAutoSection(match.section);
-      setAutoTaxType(match.type);
 
       // Update all line items with this department & auto-looked up hierarchy
       setLineItems(prevItems =>
@@ -258,7 +254,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       if (deptName) {
         setAutoDivision('Readymade');
         setAutoSection('');
-        setAutoTaxType('Readymade');
       }
     }
   };
@@ -283,7 +278,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
     const div = match ? match.division : (lineItems[index]?.division || autoDivision || 'Readymade');
     const sec = match ? match.section : (lineItems[index]?.section || autoSection || 'Main Store');
-    const typ = match ? match.type : (autoTaxType || 'Readymade');
 
     updateLineItem(index, {
       department: deptName,
@@ -313,6 +307,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [activeItemCamera, setActiveItemCamera] = useState<{
     index: number;
     mode: 'append' | 'replace';
+    isAddPic: boolean;
   } | null>(null);
   const [uploadingIndices, setUploadingIndices] = useState<Record<number, boolean>>({});
   const itemFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -323,6 +318,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     colour: string;
     setOption: string;
     costRate: string;
+    isAddPic: boolean;
   } | null>(null);
 
   // Full-size image preview viewer modal
@@ -464,7 +460,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const handleSizeRangeChange = (index: number, nextStart: string, nextEnd: string) => {
     const existing = lineItemsRef.current[index];
     const nextSize = formatSizeRange(nextStart, nextEnd);
-    const autoQty = computeAutoQuantity(nextStart, nextEnd, existing?.c4_colour, existing?.c1_brand);
+    const photoCount = parsePhotoList(existing?.photo_uri).length;
+    const autoQty =
+      photoCount <= 1
+        ? computeAutoQuantity(nextStart, nextEnd, existing?.c4_colour, existing?.c1_brand)
+        : null;
     updateLineItem(index, {
       c2_size: nextSize,
       ...(autoQty ? { quantity_ordered: autoQty.totalQty } : {})
@@ -476,7 +476,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       updateLineItem(index, overrides);
     }
     setSnapOptionsModal(null);
-    setActiveItemCamera({ index, mode: 'append' });
+    setActiveItemCamera({ index, mode: 'append', isAddPic: true });
   };
 
   const removeItemPhoto = (index: number, photoIdx: number) => {
@@ -599,8 +599,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   };
 
   const calculateSubtotal = () => lineItems.reduce((sum, item) => sum + item.taxable_amount, 0);
-  const calculateTotalTax = () => lineItems.reduce((sum, item) => sum + item.tax_amount, 0);
-  const calculateGrandTotal = () => lineItems.reduce((sum, item) => sum + item.total_price, 0);
 
   const handleCreatePO = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1250,7 +1248,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
                         <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
                           <Sparkles className="w-3 h-3 text-emerald-600" />
-                          <span>Auto: {autoDivision || 'MENS'} &gt; {autoSection || 'FORMALS'} ({autoTaxType})</span>
+                          <span>Auto: {autoDivision || 'MENS'} &gt; {autoSection || 'FORMALS'}</span>
                         </div>
                       </div>
                     )}
@@ -1430,7 +1428,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => setActiveItemCamera({ index: idx, mode: 'append' })}
+                                  onClick={() => setActiveItemCamera({ index: idx, mode: 'append', isAddPic: false })}
                                   className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-200"
                                 >
                                   <Camera className="w-3.5 h-3.5" />
@@ -1466,7 +1464,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                       previewUrl: itemPhotos[itemPhotos.length - 1],
                                       colour: item.c4_colour || '',
                                       setOption: item.c1_brand || '',
-                                      costRate: item.unit_price ? String(item.unit_price) : ''
+                                      costRate: item.unit_price ? String(item.unit_price) : '',
+                                      isAddPic: false
                                     })
                                   }
                                   className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 text-[11px] font-semibold transition-colors"
@@ -1652,7 +1651,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                   <div className="flex flex-col gap-1 w-16">
                                     <button
                                       type="button"
-                                      onClick={() => setActiveItemCamera({ index: idx, mode: 'append' })}
+                                      onClick={() => setActiveItemCamera({ index: idx, mode: 'append', isAddPic: false })}
                                       title="Snap live camera photo of this dress"
                                       className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold border border-indigo-200/80 transition-colors shadow-2xs"
                                     >
@@ -1691,7 +1690,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                           previewUrl: itemPhotos[itemPhotos.length - 1],
                                           colour: item.c4_colour || '',
                                           setOption: item.c1_brand || '',
-                                          costRate: item.unit_price ? String(item.unit_price) : ''
+                                          costRate: item.unit_price ? String(item.unit_price) : '',
+                                          isAddPic: false
                                         })
                                       }
                                       className="text-[9px] font-semibold text-indigo-600 hover:underline"
@@ -1862,7 +1862,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           <div className="min-h-full flex items-center justify-center py-4 sm:py-8">
             <div className="bg-white rounded-2xl sm:rounded-3xl max-w-3xl w-full max-w-full overflow-x-hidden p-3.5 sm:p-8 shadow-2xl border border-slate-100 my-auto">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100 no-print">
-              <span className="text-xs sm:text-sm font-bold text-slate-400">PURCHASE ORDER INVOICE</span>
+              <span className="text-xs sm:text-sm font-bold text-slate-400">PURCHASE ORDER (APPROXIMATE)</span>
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   onClick={() => handleOpenWhatsAppShare(selectedPOForView)}
@@ -2031,7 +2031,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         </div>
                         <div className="flex justify-between items-center pt-1.5 border-t border-slate-100 text-xs font-bold text-slate-900">
                           <span>Approx. Item Total</span>
-                          <span>₹{Number(item.total_price).toFixed(2)}</span>
+                          <span>₹{(Number(item.quantity_ordered || 0) * Number(item.unit_price || 0)).toFixed(2)}</span>
                         </div>
                       </div>
                     );
@@ -2122,7 +2122,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             </td>
                             <td className="p-2.5 text-center font-bold">{item.quantity_ordered}</td>
                             <td className="p-2.5 text-right">₹{Number(item.unit_price).toFixed(2)}</td>
-                            <td className="p-2.5 text-right font-bold">₹{Number(item.total_price).toFixed(2)}</td>
+                            <td className="p-2.5 text-right font-bold">₹{(Number(item.quantity_ordered || 0) * Number(item.unit_price || 0)).toFixed(2)}</td>
                           </tr>
                         );
                       })
@@ -2133,15 +2133,15 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         </td>
                         <td className="p-2.5 font-medium">Standard Purchase Order Items</td>
                         <td className="p-2.5 text-center font-bold">1</td>
-                        <td className="p-2.5 text-right">₹{Number(selectedPOForView.subtotal).toFixed(2)}</td>
-                        <td className="p-2.5 text-right font-bold">₹{Number(selectedPOForView.total_amount).toFixed(2)}</td>
+                        <td className="p-2.5 text-right">₹{Number(selectedPOForView.subtotal || selectedPOForView.total_amount).toFixed(2)}</td>
+                        <td className="p-2.5 text-right font-bold">₹{Number(selectedPOForView.subtotal || selectedPOForView.total_amount).toFixed(2)}</td>
                       </tr>
                     )}
                   </tbody>
                 </table>
               </div>
 
-              {/* Approximate Grand Total Summary (no tax breakdown) */}
+              {/* Approximate Grand Total Summary (no tax value) */}
               <div className="flex justify-end pt-2">
                 <div className="w-full sm:w-80 space-y-2 text-xs">
                   <div className="flex justify-between text-slate-600">
@@ -2152,7 +2152,16 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                   <div className="flex justify-between text-sm font-extrabold text-slate-900 border-t pt-2">
                     <span>Grand Total (Approx.):</span>
-                    <span>₹{Number(selectedPOForView.total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                    <span>
+                      ₹{(
+                        (selectedPOForView.items || []).length > 0
+                          ? (selectedPOForView.items || []).reduce(
+                              (sum, it) => sum + (Number(it.quantity_ordered) || 0) * (Number(it.unit_price) || 0),
+                              0
+                            )
+                          : Number(selectedPOForView.subtotal || selectedPOForView.total_amount || 0)
+                      ).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -2177,15 +2186,16 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           onClose={() => setActiveItemCamera(null)}
           title={`Snap Dress Photo: ${lineItems[activeItemCamera.index]?.item_name || `Product #${activeItemCamera.index + 1}`}`}
           onPhotoCaptured={(file, previewUrl) => {
-            const { index: idx, mode } = activeItemCamera;
+            const { index: idx, mode, isAddPic } = activeItemCamera;
             setActiveItemCamera(null);
             const existingItem = lineItemsRef.current[idx];
             setSnapOptionsModal({
               index: idx,
               previewUrl,
-              colour: existingItem?.c4_colour || '',
-              setOption: existingItem?.c1_brand || '',
-              costRate: existingItem?.unit_price ? String(existingItem.unit_price) : ''
+              colour: isAddPic ? '' : existingItem?.c4_colour || '',
+              setOption: isAddPic ? '' : existingItem?.c1_brand || '',
+              costRate: existingItem?.unit_price ? String(existingItem.unit_price) : '',
+              isAddPic
             });
             void handleCaptureItemPhoto(idx, file, previewUrl, mode);
           }}
@@ -2202,12 +2212,37 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           snapOptionsModal.colour,
           snapOptionsModal.setOption
         );
+        const existingQty = Number(modalItem?.quantity_ordered) || 0;
+        const addedQty = modalAutoQty ? modalAutoQty.totalQty : 0;
+        const combinedQty = snapOptionsModal.isAddPic ? existingQty + addedQty : addedQty;
         const modalPhotos = parsePhotoList(modalItem?.photo_uri);
         const displayThumbs = modalPhotos.length > 0 ? modalPhotos : [snapOptionsModal.previewUrl];
 
+        const mergeValue = (existingVal?: string, nextVal?: string) => {
+          const prev = (existingVal || '').trim();
+          const next = (nextVal || '').trim();
+          if (!next) return prev;
+          if (!prev) return next;
+          return `${prev}, ${next}`;
+        };
+
         const buildItemUpdates = (): Partial<PurchaseOrderItem> => {
           const parsedRate =
-            snapOptionsModal.costRate.trim() === '' ? 0 : Number(snapOptionsModal.costRate) || 0;
+            snapOptionsModal.costRate.trim() === ''
+              ? snapOptionsModal.isAddPic
+                ? Number(modalItem?.unit_price) || 0
+                : 0
+              : Number(snapOptionsModal.costRate) || 0;
+
+          if (snapOptionsModal.isAddPic) {
+            return {
+              c4_colour: mergeValue(modalItem?.c4_colour, snapOptionsModal.colour),
+              c1_brand: mergeValue(modalItem?.c1_brand, snapOptionsModal.setOption),
+              unit_price: parsedRate,
+              ...(modalAutoQty ? { quantity_ordered: existingQty + addedQty } : {})
+            };
+          }
+
           return {
             c4_colour: snapOptionsModal.colour.trim(),
             c1_brand: snapOptionsModal.setOption.trim(),
@@ -2339,12 +2374,14 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </div>
 
                 {modalAutoQty && (
-                  <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-semibold flex items-center justify-between">
+                  <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-semibold flex items-center justify-between gap-2">
                     <span>
-                      Auto Qty ({modalAutoQty.sizeCount} {modalAutoQty.sizeCount === 1 ? 'size' : 'sizes'} × {modalAutoQty.colourCount} colour × {modalAutoQty.setCount} set)
+                      {snapOptionsModal.isAddPic
+                        ? `+ Add Pic (${modalAutoQty.sizeCount} × ${modalAutoQty.colourCount} × ${modalAutoQty.setCount} = +${addedQty}, Prev: ${existingQty})`
+                        : `Auto Qty (${modalAutoQty.sizeCount} ${modalAutoQty.sizeCount === 1 ? 'size' : 'sizes'} × ${modalAutoQty.colourCount} colour × ${modalAutoQty.setCount} set)`}
                     </span>
-                    <span className="text-xs font-extrabold text-emerald-900">
-                      {modalAutoQty.totalQty} pcs
+                    <span className="text-xs font-extrabold text-emerald-900 shrink-0">
+                      {combinedQty} pcs
                     </span>
                   </div>
                 )}

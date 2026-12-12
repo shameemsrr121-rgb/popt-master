@@ -135,14 +135,3 @@ export interface PurchaseOrder {
   items?: PurchaseOrderItem[];
 }
 
-export interface TaxRule {
-  id?: number;
-  category_name: string;
-  hsn_code?: string;
-  tax_rate_percent: number;
-  min_slab_amount: number;
-  max_slab_amount: number;
-  description?: string;
-  rule_name?: string;
-}
-

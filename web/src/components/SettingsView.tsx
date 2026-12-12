@@ -10,12 +10,10 @@ import {
   Lock,
   Warehouse,
   CheckCircle,
-  Percent,
-  Calculator,
   Download,
   Edit2,
 } from 'lucide-react';
-import { CompanyProfile, User, Location, TaxRule } from '../types';
+import { CompanyProfile, User, Location } from '../types';
 import { supabase, hashPassword } from '../lib/supabase';
 import { exportCompressedDatabaseBackup } from '../lib/backup';
 import { Capacitor } from '@capacitor/core';
@@ -23,32 +21,20 @@ import { Capacitor } from '@capacitor/core';
 interface SettingsViewProps {
   companyProfile: CompanyProfile | null;
   currentUser: User | null;
-  taxRules?: TaxRule[];
   onRefresh: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   companyProfile,
   currentUser,
-  taxRules = [],
   onRefresh
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'profile' | 'users' | 'locations' | 'taxes'>('profile');
+  const [activeSubTab, setActiveSubTab] = useState<'profile' | 'users' | 'locations'>('profile');
   const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [usersList, setUsersList] = useState<User[]>([]);
   const [locationsList, setLocationsList] = useState<Location[]>([]);
   const [isLoadingLocations, setIsLoadingLocations] = useState(false);
-
-  // Tax Master Rules Form State
-  const [taxRuleCategory, setTaxRuleCategory] = useState('');
-  const [taxRuleHsn, setTaxRuleHsn] = useState('');
-  const [taxRulePercent, setTaxRulePercent] = useState('5.0');
-  const [taxRuleMinSlab, setTaxRuleMinSlab] = useState('0');
-  const [taxRuleMaxSlab, setTaxRuleMaxSlab] = useState('9999999');
-  const [taxRuleName, setTaxRuleName] = useState('');
-  const [taxRuleDescription, setTaxRuleDescription] = useState('');
-  const [isCreatingTaxRule, setIsCreatingTaxRule] = useState(false);
 
   // Locations Form State
   const [locCode, setLocCode] = useState('');
@@ -330,54 +316,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const handleCreateTaxRule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!taxRuleCategory.trim()) {
-      alert('Category / Keyword is required for the tax rule');
-      return;
-    }
-
-    setIsCreatingTaxRule(true);
-    try {
-      const { error } = await supabase.from('category_tax_rules').insert({
-        category_name: taxRuleCategory.trim(),
-        hsn_code: taxRuleHsn.trim(),
-        tax_rate_percent: Number(taxRulePercent) || 5.0,
-        min_slab_amount: Number(taxRuleMinSlab) || 0.0,
-        max_slab_amount: Number(taxRuleMaxSlab) || 9999999.0,
-        rule_name: taxRuleName.trim() || `${taxRuleCategory.trim()} ${taxRulePercent}% Rule`,
-        description: taxRuleDescription.trim()
-      });
-
-      if (error) throw error;
-      alert(`Tax rule for "${taxRuleCategory.trim()}" added successfully!`);
-      setTaxRuleCategory('');
-      setTaxRuleHsn('');
-      setTaxRulePercent('5.0');
-      setTaxRuleMinSlab('0');
-      setTaxRuleMaxSlab('9999999');
-      setTaxRuleName('');
-      setTaxRuleDescription('');
-      onRefresh();
-    } catch (err: any) {
-      alert(`Error creating tax rule: ${err.message}`);
-    } finally {
-      setIsCreatingTaxRule(false);
-    }
-  };
-
-  const handleDeleteTaxRule = async (ruleId: number, name: string) => {
-    if (confirm(`Delete custom tax rule "${name}"?`)) {
-      try {
-        const { error } = await supabase.from('category_tax_rules').delete().eq('id', ruleId);
-        if (error) throw error;
-        onRefresh();
-      } catch (err: any) {
-        alert(`Error deleting tax rule: ${err.message}`);
-      }
-    }
-  };
-
   // Access denied guard
   const hasAccess = currentUser?.is_admin === true || currentUser?.show_admin_panel === true;
 
@@ -433,15 +371,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             }`}
           >
             Branches &amp; Locations
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('taxes')}
-            className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
-              activeSubTab === 'taxes' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            Tax Master &amp; GST Rules
           </button>
         </div>
       </div>
@@ -971,234 +900,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition-all disabled:opacity-50"
                 >
                   {isCreatingLocation ? 'Saving...' : 'Add Branch / Location'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* SUBTAB 4: TAX MASTER & GST RULES */}
-      {activeSubTab === 'taxes' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Rules List (Left 2 cols) */}
-          <div className="lg:col-span-2 space-y-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-                    <Percent className="w-5 h-5 text-indigo-600" />
-                    Statutory &amp; Custom Tax Rules
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Rules loaded directly from Central Database and synced to Web and Mobile apps
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
-                  {taxRules.length} Active Rules
-                </span>
-              </div>
-
-              {/* Statutory Rules Explanation Banner */}
-              <div className="mb-4 p-4 rounded-xl bg-gradient-to-r from-indigo-50 via-slate-50 to-emerald-50 border border-indigo-100/80 text-xs text-slate-700 space-y-2">
-                <div className="font-bold text-indigo-900 flex items-center gap-1.5">
-                  <Calculator className="w-4 h-4 text-indigo-600" />
-                  Statutory Indian GST Textile &amp; Apparel Rules (Inbuilt):
-                </div>
-                <ul className="list-disc list-inside space-y-1 text-slate-600 pl-1">
-                  <li>
-                    <strong className="text-emerald-700">Textile / Fabrics / Sarees:</strong> Always <strong>5.0% flat GST</strong> across all price slabs.
-                  </li>
-                  <li>
-                    <strong className="text-blue-700">Readymade Apparel &lt; ₹2,500:</strong> Automatic <strong>5.0% GST</strong> (CGST 2.5% + SGST 2.5%).
-                  </li>
-                  <li>
-                    <strong className="text-rose-700">Readymade Apparel ≥ ₹2,500:</strong> Automatic <strong>18.0% GST</strong> (CGST 9.0% + SGST 9.0%).
-                  </li>
-                  <li>
-                    <strong className="text-amber-700">Custom Category Rules:</strong> Override the statutory default when price falls within configured min/max slab.
-                  </li>
-                </ul>
-              </div>
-
-              {/* Table of Custom / DB Rules */}
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
-                    <tr>
-                      <th className="p-3">Category / Name</th>
-                      <th className="p-3">HSN</th>
-                      <th className="p-3">Slab Range</th>
-                      <th className="p-3 text-center">Tax Rate</th>
-                      <th className="p-3">Description</th>
-                      <th className="p-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {taxRules.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="p-6 text-center text-slate-400">
-                          No custom tax rules in database. System using statutory defaults (5% Textile / 5% &amp; 18% Readymade).
-                        </td>
-                      </tr>
-                    ) : (
-                      taxRules.map((rule) => (
-                        <tr key={rule.id} className="hover:bg-slate-50/50">
-                          <td className="p-3 font-semibold text-slate-800">
-                            <div>{rule.category_name}</div>
-                            {rule.rule_name && (
-                              <span className="text-[10px] text-slate-400">{rule.rule_name}</span>
-                            )}
-                          </td>
-                          <td className="p-3 font-mono text-slate-600">
-                            {rule.hsn_code || '—'}
-                          </td>
-                          <td className="p-3 text-slate-600">
-                            ₹{Number(rule.min_slab_amount).toLocaleString('en-IN')} - ₹{Number(rule.max_slab_amount).toLocaleString('en-IN')}
-                          </td>
-                          <td className="p-3 text-center">
-                            <span className="px-2 py-0.5 rounded-full text-xs font-black bg-indigo-100 text-indigo-700">
-                              {rule.tax_rate_percent}%
-                            </span>
-                          </td>
-                          <td className="p-3 text-slate-500 text-[11px] max-w-xs truncate">
-                            {rule.description || '—'}
-                          </td>
-                          <td className="p-3 text-right">
-                            {rule.id && (
-                              <button
-                                onClick={() => handleDeleteTaxRule(rule.id!, rule.rule_name || rule.category_name)}
-                                className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded"
-                                title="Delete Rule"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          {/* Create Tax Rule Form (Right 1 col) */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm h-fit">
-            <h3 className="font-bold text-slate-800 text-sm mb-4 flex items-center gap-2">
-              <Plus className="w-4 h-4 text-indigo-600" />
-              Add Custom Tax Rule
-            </h3>
-
-            <form onSubmit={handleCreateTaxRule} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Category / Division / Keyword *
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Readymade, Silk, Yarn, Cotton"
-                  value={taxRuleCategory}
-                  onChange={(e) => setTaxRuleCategory(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Rule Name / Title
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Premium Silk Flat 5% Rule"
-                  value={taxRuleName}
-                  onChange={(e) => setTaxRuleName(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    GST Rate % *
-                  </label>
-                  <select
-                    value={taxRulePercent}
-                    onChange={(e) => setTaxRulePercent(e.target.value)}
-                    className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  >
-                    <option value="0">0%</option>
-                    <option value="5.0">5.0%</option>
-                    <option value="12.0">12.0%</option>
-                    <option value="18.0">18.0%</option>
-                    <option value="28.0">28.0%</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    HSN Code
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 5208, 6203"
-                    value={taxRuleHsn}
-                    onChange={(e) => setTaxRuleHsn(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Min Slab Amount (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={taxRuleMinSlab}
-                    onChange={(e) => setTaxRuleMinSlab(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Max Slab Amount (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={taxRuleMaxSlab}
-                    onChange={(e) => setTaxRuleMaxSlab(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Description / Remarks
-                </label>
-                <textarea
-                  placeholder="Optional rule description..."
-                  value={taxRuleDescription}
-                  onChange={(e) => setTaxRuleDescription(e.target.value)}
-                  rows={2}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none resize-none"
-                />
-              </div>
-
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={isCreatingTaxRule}
-                  className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition-all disabled:opacity-50"
-                >
-                  {isCreatingTaxRule ? 'Saving Rule...' : 'Save Custom Tax Rule'}
                 </button>
               </div>
             </form>

@@ -71,9 +71,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
   const validOrders = statusFilter === 'CANCELLED'
     ? filteredOrders
     : filteredOrders.filter(o => o.status !== 'CANCELLED');
-  const totalSpend = validOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
-  const totalTax = validOrders.reduce((sum, o) => sum + Number(o.tax_amount || 0), 0);
-  const totalTaxable = validOrders.reduce((sum, o) => sum + Number(o.subtotal || 0), 0);
+  const totalSpend = validOrders.reduce((sum, o) => sum + Number(o.subtotal || o.total_amount || 0), 0);
 
   // Group by Supplier
   const spendBySupplier: { [name: string]: { count: number; total: number } } = {};
@@ -83,22 +81,20 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
       spendBySupplier[sName] = { count: 0, total: 0 };
     }
     spendBySupplier[sName].count += 1;
-    spendBySupplier[sName].total += Number(o.total_amount || 0);
+    spendBySupplier[sName].total += Number(o.subtotal || o.total_amount || 0);
   });
 
   const supplierRows = Object.entries(spendBySupplier).sort((a, b) => b[1].total - a[1].total);
 
   // Export to CSV function (exports currently filtered orders)
   const handleExportCSV = () => {
-    const headers = ['PO Number', 'Supplier', 'Order Date', 'Status', 'Taxable Amount', 'Tax Amount', 'Total Amount', 'Location'];
+    const headers = ['PO Number', 'Supplier', 'Order Date', 'Status', 'Approx. Amount', 'Location'];
     const rows = filteredOrders.map(o => [
       o.po_number,
       `"${o.supplier_name.replace(/"/g, '""')}"`,
       new Date(Number(o.order_date_millis)).toLocaleDateString('en-IN'),
       o.status,
-      o.subtotal,
-      o.tax_amount,
-      o.total_amount,
+      Number(o.subtotal || o.total_amount || 0),
       `"${o.location}"`
     ]);
 
@@ -119,7 +115,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Spend &amp; Procurement Reports</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Analyze purchasing spend, vendor allocation, and tax liability breakdowns
+            Analyze approximate purchasing spend and vendor allocation
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -250,7 +246,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
       {/* KPI Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
-          <span className="text-xs font-bold uppercase text-slate-400">Total Purchase Spend</span>
+          <span className="text-xs font-bold uppercase text-slate-400">Approx. Purchase Spend</span>
           <div className="text-2xl font-extrabold text-slate-900 mt-2">
             ₹{totalSpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
           </div>
@@ -260,19 +256,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
-          <span className="text-xs font-bold uppercase text-slate-400">Taxable Purchase Value</span>
+          <span className="text-xs font-bold uppercase text-slate-400">Total Purchase Orders</span>
           <div className="text-2xl font-extrabold text-slate-900 mt-2">
-            ₹{totalTaxable.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            {validOrders.length}
           </div>
-          <p className="text-xs text-slate-500 mt-1">Base cost before taxes</p>
+          <p className="text-xs text-slate-500 mt-1">Active filtered orders</p>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
-          <span className="text-xs font-bold uppercase text-slate-400">Input GST Tax Paid</span>
+          <span className="text-xs font-bold uppercase text-slate-400">Suppliers Engaged</span>
           <div className="text-2xl font-extrabold text-indigo-600 mt-2">
-            ₹{totalTax.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            {supplierRows.length}
           </div>
-          <p className="text-xs text-slate-500 mt-1">Eligible Input Tax Credit (ITC)</p>
+          <p className="text-xs text-slate-500 mt-1">Distinct vendors in range</p>
         </div>
       </div>
 

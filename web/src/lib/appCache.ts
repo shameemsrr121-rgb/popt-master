@@ -4,7 +4,6 @@ import {
   Location,
   PurchaseOrder,
   Supplier,
-  TaxRule,
 } from '../types';
 import { parsePhotoList, serializePhotoList } from './photoList';
 
@@ -14,7 +13,6 @@ export interface AppDataSnapshot {
   suppliers: Supplier[];
   locations: Location[];
   inventory: InventoryItem[];
-  taxRules: TaxRule[];
   updatedAt: number;
 }
 
@@ -52,7 +50,6 @@ export function readAppCache(userId?: number | null): AppDataSnapshot | null {
       suppliers: Array.isArray(parsed.suppliers) ? parsed.suppliers : [],
       locations: Array.isArray(parsed.locations) ? parsed.locations : [],
       inventory: Array.isArray(parsed.inventory) ? parsed.inventory : [],
-      taxRules: Array.isArray(parsed.taxRules) ? parsed.taxRules : [],
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
     };
   } catch {
@@ -86,8 +83,6 @@ export function writeAppCache(userId: number | undefined | null, partial: Partia
               photo_uri: stripInlinePhoto(item.photo_uri),
             }))
           : existing?.inventory ?? [],
-      taxRules:
-        partial.taxRules !== undefined ? partial.taxRules : existing?.taxRules ?? [],
       updatedAt: Date.now(),
     };
     localStorage.setItem(`${CACHE_PREFIX}${userId}`, JSON.stringify(next));
