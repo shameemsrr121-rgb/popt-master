@@ -51,6 +51,7 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [isAddSupplierOpen, setIsAddSupplierOpen] = useState(false);
   const [isAddHierarchyOpen, setIsAddHierarchyOpen] = useState(false);
+  const [deletingSupplierId, setDeletingSupplierId] = useState<number | null>(null);
 
   // Add Supplier Form
   const [suppCode, setSuppCode] = useState('');
@@ -147,6 +148,31 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
     }
     await deleteStoreHierarchyItem(item);
     await loadHierarchy();
+  };
+
+  const handleDeleteSupplier = async (supplier: Supplier) => {
+    if (!isAdmin) {
+      alert('Only administrators can delete suppliers.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      alert('Please connect to the internet to delete a supplier.');
+      return;
+    }
+    if (!confirm(`Delete supplier "${supplier.name}" (${supplier.code})? Existing Purchase Orders will keep their recorded supplier name.`)) {
+      return;
+    }
+
+    setDeletingSupplierId(supplier.id);
+    try {
+      const { error } = await supabase.from('suppliers').delete().eq('id', supplier.id);
+      if (error) throw error;
+      onRefresh();
+    } catch (err: any) {
+      alert(`Error deleting supplier: ${err.message}`);
+    } finally {
+      setDeletingSupplierId(null);
+    }
   };
 
   const filteredSuppliers = suppliers
@@ -351,13 +377,27 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
           {filteredSuppliers.map(s => (
             <div key={s.id} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border">
-                  {s.code}
-                </span>
-                {s.address && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
-                    <MapPin className="w-3 h-3" /> {s.address}
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border">
+                    {s.code}
                   </span>
+                  {s.address && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                      <MapPin className="w-3 h-3" /> {s.address}
+                    </span>
+                  )}
+                </div>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSupplier(s)}
+                    disabled={deletingSupplierId === s.id}
+                    title={`Delete ${s.name}`}
+                    aria-label={`Delete supplier ${s.name}`}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50 shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 )}
               </div>
 

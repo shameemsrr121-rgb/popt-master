@@ -2445,7 +2445,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   onClick={() => setSnapOptionsModal(null)}
                   className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
                 >
-                  Skip
+                  Cancel
                 </button>
                 <button
                   type="button"
