@@ -9,11 +9,25 @@ export default defineConfig({
     open: false
   },
   build: {
+    target: 'es2020',
+    cssCodeSplit: true,
+    modulePreload: {
+      // Do not preload heavy PDF/canvas export chunks at initial app startup
+      resolveDependencies: (_filename, deps) =>
+        deps.filter(
+          (dep) =>
+            !dep.includes('pdf-vendor') &&
+            !dep.includes('html2canvas') &&
+            !dep.includes('purify') &&
+            !dep.includes('index.es')
+        )
+    },
     rollupOptions: {
       output: {
         manualChunks: {
           'react-vendor': ['react', 'react-dom'],
           'supabase-vendor': ['@supabase/supabase-js'],
+          'capacitor-vendor': ['@capacitor/core'],
           'pdf-vendor': ['jspdf', 'jspdf-autotable']
         }
       }

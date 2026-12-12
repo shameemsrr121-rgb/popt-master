@@ -178,16 +178,7 @@ export function generatePurchaseOrderPDF(
       })
     : 'N/A';
 
-  const expDate = po.expected_delivery_date_millis
-    ? new Date(Number(po.expected_delivery_date_millis)).toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric'
-      })
-    : 'N/A';
-
   doc.text(`Date: ${orderDate}`, rightColX, 28, { align: 'right' });
-  doc.text(`Exp. Delivery: ${expDate}`, rightColX, 32.5, { align: 'right' });
   
   // Status Pill
   const status = (po.status || 'DRAFT').toUpperCase();
@@ -290,9 +281,9 @@ export function generatePurchaseOrderPDF(
     const designLabel = item.c3_design?.trim() || (!isLegacyPlaceholder ? rawName : '');
     const parts = [designLabel || '—'];
     const attrs = [
-      item.c1_brand ? `Brand: ${item.c1_brand}` : '',
+      item.c1_brand ? `Set: ${item.c1_brand}` : '',
       item.c2_size ? `Size: ${item.c2_size}` : '',
-      item.c4_colour ? `Color: ${item.c4_colour}` : '',
+      item.c4_colour ? `Colour: ${item.c4_colour}` : '',
       item.division ? `Div: ${item.division}` : '',
       item.department && item.department.toLowerCase() !== 'general' ? `Dept: ${item.department}` : ''
     ].filter(Boolean).join(', ');

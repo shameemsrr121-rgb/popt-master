@@ -44,6 +44,21 @@ function cleanLegacySeeds(items: StoreHierarchyItem[]): StoreHierarchyItem[] {
 }
 
 /**
+ * Synchronously return cached store hierarchy from localStorage for instant UI startup.
+ */
+export function getCachedStoreHierarchy(): StoreHierarchyItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const cached = localStorage.getItem(HIERARCHY_STORAGE_KEY);
+    if (!cached) return [];
+    const parsed = JSON.parse(cached);
+    return Array.isArray(parsed) ? cleanLegacySeeds(parsed) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Fetch hierarchy records.
  * Hierarchy priority:
  * 1. Supabase `store_hierarchy` table (if present)

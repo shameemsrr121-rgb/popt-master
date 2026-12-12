@@ -270,8 +270,9 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
             {/* Mobile Card List (Receive Items directly visible) */}
             <div className="md:hidden divide-y divide-slate-100">
               {deliveryOrders.map(order => {
-                const expectedDate = new Date(Number(order.expected_delivery_date_millis));
-                const isOverdue = expectedDate.getTime() < Date.now() && order.status !== 'RECEIVED';
+                const createdDate = order.order_date_millis
+                  ? new Date(Number(order.order_date_millis)).toLocaleDateString('en-IN')
+                  : (order.created_at ? new Date(order.created_at).toLocaleDateString('en-IN') : '-');
                 return (
                   <div key={order.id} className="p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
@@ -288,9 +289,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                     </div>
                     <div className="text-xs font-semibold text-slate-800">{order.supplier_name}</div>
                     <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <span className={isOverdue ? 'text-rose-600 font-bold' : ''}>
-                        Due: {expectedDate.toLocaleDateString('en-IN')}{isOverdue ? ' (Overdue)' : ''}
-                      </span>
+                      <span>Date: {createdDate}</span>
                       <span className="truncate max-w-[150px]">{order.location}</span>
                     </div>
                     <button
@@ -313,7 +312,6 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   <th className="py-3.5 px-4">Created Date</th>
                   <th className="py-3.5 px-4">Supplier</th>
                   <th className="py-3.5 px-4">Departments</th>
-                  <th className="py-3.5 px-4">Expected Date</th>
                   <th className="py-3.5 px-4">Destination</th>
                   <th className="py-3.5 px-4">Delivery Status</th>
                   <th className="py-3.5 px-4 text-right">Actions</th>
@@ -324,8 +322,6 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   const createdDate = order.order_date_millis 
                     ? new Date(Number(order.order_date_millis)).toLocaleDateString('en-IN')
                     : (order.created_at ? new Date(order.created_at).toLocaleDateString('en-IN') : '-');
-                  const expectedDate = new Date(Number(order.expected_delivery_date_millis));
-                  const isOverdue = expectedDate.getTime() < Date.now() && order.status !== 'RECEIVED';
 
                   const orderDepts = Array.from(new Set(
                     (order.items || []).map(i => i.department).concat([order.department || '']).filter(Boolean)
@@ -354,12 +350,6 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                             <span className="text-slate-400 text-[11px]">—</span>
                           )}
                         </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs whitespace-nowrap">
-                        <span className={isOverdue ? 'text-rose-600 font-bold' : 'text-slate-600'}>
-                          {expectedDate.toLocaleDateString('en-IN')}
-                          {isOverdue && ' (Overdue)'}
-                        </span>
                       </td>
                       <td className="py-3.5 px-4 text-slate-600 text-xs font-medium">
                         {order.location}
@@ -442,6 +432,8 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                                 <img
                                   src={dressPhoto}
                                   alt={item.item_name}
+                                  loading="lazy"
+                                  decoding="async"
                                   onClick={() => setViewingDressImage({ url: dressPhoto, title: item.item_name })}
                                   className="w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform"
                                 />

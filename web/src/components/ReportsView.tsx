@@ -90,12 +90,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
 
   // Export to CSV function (exports currently filtered orders)
   const handleExportCSV = () => {
-    const headers = ['PO Number', 'Supplier', 'Order Date', 'Expected Delivery', 'Status', 'Taxable Amount', 'Tax Amount', 'Total Amount', 'Location'];
+    const headers = ['PO Number', 'Supplier', 'Order Date', 'Status', 'Taxable Amount', 'Tax Amount', 'Total Amount', 'Location'];
     const rows = filteredOrders.map(o => [
       o.po_number,
       `"${o.supplier_name.replace(/"/g, '""')}"`,
       new Date(Number(o.order_date_millis)).toLocaleDateString('en-IN'),
-      new Date(Number(o.expected_delivery_date_millis)).toLocaleDateString('en-IN'),
       o.status,
       o.subtotal,
       o.tax_amount,

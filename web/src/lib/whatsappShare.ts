@@ -20,13 +20,6 @@ export function formatPurchaseOrderWhatsAppMessage(
         year: 'numeric'
       })
     : 'N/A';
-  const expDate = po.expected_delivery_date_millis
-    ? new Date(Number(po.expected_delivery_date_millis)).toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric'
-      })
-    : '';
 
   const items = po.items || [];
   const itemsText = items.length > 0
@@ -54,7 +47,6 @@ export function formatPurchaseOrderWhatsAppMessage(
     `*PURCHASE ORDER: ${po.po_number || 'PO-NEW'}*`,
     `*Supplier:* ${supplierName}`,
     `*Date:* ${orderDate}`,
-    expDate ? `*Expected Delivery:* ${expDate}` : '',
     `*Delivery Location:* ${po.location || 'Central Warehouse'}`,
     '----------------------------------',
     '*Ordered Items:*',
