@@ -38,6 +38,7 @@ import {
   OfflinePurchaseOrderDraft,
   publishOrQueuePurchaseOrder,
 } from '../lib/offlinePoQueue';
+import { APP_VERSION } from '../lib/appVersion';
 
 interface PurchaseOrdersViewProps {
   orders: PurchaseOrder[];
@@ -72,6 +73,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [poFeedback, setPoFeedback] = useState<{ type: 'synced' | 'queued'; message: string } | null>(null);
+  const [mobileTableMode, setMobileTableMode] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedSupplierFilter, setSelectedSupplierFilter] = useState('ALL');
   const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState('ALL');
@@ -1178,8 +1180,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           <div className="min-h-full flex items-center justify-center py-3 sm:py-8 pb-[env(safe-area-inset-bottom)]">
             <div className="bg-white rounded-2xl sm:rounded-3xl max-w-4xl w-full max-w-full overflow-x-hidden p-3 sm:p-6 shadow-2xl border border-slate-100 my-auto">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-lg sm:text-xl font-bold text-slate-900">Create New Purchase Order</h2>
+                <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                  v{APP_VERSION}
+                </span>
               </div>
               <button
                 onClick={() => setIsCreateOpen(false)}
@@ -1396,12 +1401,19 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     <option key={sz} value={sz} />
                   ))}
                 </datalist>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
                     <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">4</span>
                     PO Product Line Items ({lineItems.length})
                   </h3>
                   <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setMobileTableMode((prev) => !prev)}
+                      className="md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-semibold"
+                    >
+                      {mobileTableMode ? 'Card View' : 'Web Table View'}
+                    </button>
                     <button
                       type="button"
                       onClick={addLineItem}
@@ -1413,7 +1425,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </div>
 
                 {/* Mobile Card Layout: Start & End Size -> Snap -> Colour & Set -> Design -> Qty & Rate */}
-                <div className="md:hidden space-y-3">
+                <div className={mobileTableMode ? 'hidden' : 'md:hidden space-y-3'}>
                   {lineItems.map((item, idx) => {
                     const isThisItemUploading = !!uploadingIndices[idx];
                     const [startSize, endSize] = parseSizeRange(item.c2_size);
@@ -1444,29 +1456,59 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           )}
                         </div>
 
-                        {/* 1. Starting Size & Ending Size FIRST */}
+                        {/* 1. Starting Size & Ending Size FIRST (with native mobile select helper + free typing) */}
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Start Size</label>
-                            <input
-                              type="text"
-                              list="popt-size-chart"
-                              placeholder="12..54 or S..5XL"
-                              value={startSize}
-                              onChange={(e) => handleSizeRangeChange(idx, e.target.value, endSize)}
-                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
-                            />
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                list="popt-size-chart"
+                                placeholder="Start"
+                                value={startSize}
+                                onChange={(e) => handleSizeRangeChange(idx, e.target.value, endSize)}
+                                className="w-full min-w-0 px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+                              />
+                              <select
+                                aria-label={`Pick start size for product ${idx + 1}`}
+                                value={ALL_SIZE_CHART_OPTIONS.includes(startSize as any) ? startSize : ''}
+                                onChange={(e) => {
+                                  if (e.target.value) handleSizeRangeChange(idx, e.target.value, endSize);
+                                }}
+                                className="w-8 shrink-0 px-1 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600"
+                              >
+                                <option value="">▾</option>
+                                {ALL_SIZE_CHART_OPTIONS.map((sz) => (
+                                  <option key={sz} value={sz}>{sz}</option>
+                                ))}
+                              </select>
+                            </div>
                           </div>
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">End Size</label>
-                            <input
-                              type="text"
-                              list="popt-size-chart"
-                              placeholder="Optional (single)"
-                              value={endSize}
-                              onChange={(e) => handleSizeRangeChange(idx, startSize, e.target.value)}
-                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
-                            />
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                list="popt-size-chart"
+                                placeholder="End"
+                                value={endSize}
+                                onChange={(e) => handleSizeRangeChange(idx, startSize, e.target.value)}
+                                className="w-full min-w-0 px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+                              />
+                              <select
+                                aria-label={`Pick end size for product ${idx + 1}`}
+                                value={ALL_SIZE_CHART_OPTIONS.includes(endSize as any) ? endSize : ''}
+                                onChange={(e) => {
+                                  if (e.target.value) handleSizeRangeChange(idx, startSize, e.target.value);
+                                }}
+                                className="w-8 shrink-0 px-1 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600"
+                              >
+                                <option value="">▾</option>
+                                {ALL_SIZE_CHART_OPTIONS.map((sz) => (
+                                  <option key={sz} value={sz}>{sz}</option>
+                                ))}
+                              </select>
+                            </div>
                           </div>
                         </div>
 
@@ -1519,7 +1561,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             )}
 
                             {item.photo_uri && (
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
                                 <button
                                   type="button"
                                   onClick={() => openCameraWithNewPicRow(idx)}
@@ -1528,6 +1570,14 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                   className="w-7 h-7 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-xs transition-transform active:scale-95"
                                 >
                                   <Plus className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveItemCameraIndex(idx)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-semibold"
+                                  title="Retake Photo"
+                                >
+                                  <Camera className="w-3 h-3" /> Retake
                                 </button>
                                 <button
                                   type="button"
@@ -1637,8 +1687,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   })}
                 </div>
 
-                {/* Desktop Table Layout: Start & End Size -> Pic (Snap) -> Colour -> Set -> Design -> Qty -> Cost Rate */}
-                <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-2xl">
+                {/* Desktop & Optional Mobile Table Layout: Start & End Size -> Pic (Snap) -> Colour -> Set -> Design -> Qty -> Cost Rate */}
+                <div className={mobileTableMode ? 'block overflow-x-auto border border-slate-200 rounded-2xl' : 'hidden md:block overflow-x-auto border border-slate-200 rounded-2xl'}>
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
                       <tr>

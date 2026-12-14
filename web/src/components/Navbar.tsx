@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { User, CompanyProfile } from '../types';
 import { Capacitor } from '@capacitor/core';
-import { DEFAULT_APK_DOWNLOAD_URL } from '../lib/appVersion';
+import { DEFAULT_APK_DOWNLOAD_URL, APP_VERSION } from '../lib/appVersion';
 
 interface NavbarProps {
   currentTab: string;
@@ -152,9 +152,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               P
             </div>
             <div className="min-w-0">
-              <span className="font-extrabold text-base sm:text-lg tracking-tight text-slate-900 block truncate">
-                POPT
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="font-extrabold text-base sm:text-lg tracking-tight text-slate-900 truncate">
+                  POPT
+                </span>
+                <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold shrink-0">
+                  v{APP_VERSION}
+                </span>
+              </div>
               <p className="text-[11px] sm:text-xs text-slate-500 truncate max-w-[140px] xs:max-w-[200px] sm:max-w-md">
                 {companyProfile?.company_name || 'Purchase Order Master'}
               </p>
