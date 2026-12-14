@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { User, CompanyProfile } from '../types';
 import { Capacitor } from '@capacitor/core';
+import { DEFAULT_APK_DOWNLOAD_URL } from '../lib/appVersion';
 
 interface NavbarProps {
   currentTab: string;
@@ -200,8 +201,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               ) : (
                 <div className="flex items-center rounded-lg bg-green-50 border border-green-200 shadow-sm overflow-hidden group">
                   <a
-                    href={import.meta.env.VITE_APK_DOWNLOAD_URL || '/POPT-Master.apk'}
+                    href={DEFAULT_APK_DOWNLOAD_URL}
                     download="POPT-Master.apk"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     onClick={() => {
                       localStorage.setItem('popt_installed', 'true');
                       setIsInstalled(true);

@@ -16,6 +16,12 @@ import {
 import { CompanyProfile, User, Location } from '../types';
 import { supabase, hashPassword } from '../lib/supabase';
 import { exportCompressedDatabaseBackup } from '../lib/backup';
+import {
+  APP_VERSION,
+  DEFAULT_APK_DOWNLOAD_URL,
+  checkForNewerAppVersion,
+  type RemoteVersionInfo,
+} from '../lib/appVersion';
 import { Capacitor } from '@capacitor/core';
 
 interface SettingsViewProps {
@@ -32,6 +38,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<'profile' | 'users' | 'locations'>('profile');
   const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [remoteUpdate, setRemoteUpdate] = useState<RemoteVersionInfo | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [usersList, setUsersList] = useState<User[]>([]);
   const [locationsList, setLocationsList] = useState<Location[]>([]);
   const [isLoadingLocations, setIsLoadingLocations] = useState(false);
@@ -108,6 +116,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   useEffect(() => {
     fetchUsers();
     fetchLocations();
+    checkForNewerAppVersion().then((info) => {
+      if (info) setRemoteUpdate(info);
+    });
   }, []);
 
   const fetchUsers = async () => {
@@ -382,10 +393,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <Database className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="font-semibold text-sm text-slate-200">System Database</span>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-800 text-emerald-400 border border-emerald-500/30">
                 Connected
+              </span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-indigo-950 text-indigo-300 border border-indigo-500/30">
+                App v{APP_VERSION}
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
@@ -418,19 +432,59 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span>{isExportingBackup ? 'Compressing...' : 'Compressed Backup (.gz)'}</span>
           </button>
 
+          {Capacitor.isNativePlatform() && (
+            <button
+              type="button"
+              disabled={isCheckingUpdate}
+              onClick={async () => {
+                if (remoteUpdate) {
+                  window.open(remoteUpdate.apkUrl || DEFAULT_APK_DOWNLOAD_URL, '_blank', 'noopener,noreferrer');
+                  return;
+                }
+                setIsCheckingUpdate(true);
+                try {
+                  const info = await checkForNewerAppVersion();
+                  if (info) {
+                    setRemoteUpdate(info);
+                  } else {
+                    setBackupMessage(`You are on the latest app version (v${APP_VERSION}).`);
+                  }
+                } finally {
+                  setIsCheckingUpdate(false);
+                }
+              }}
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
+                remoteUpdate
+                  ? 'bg-amber-500 text-slate-950 border-amber-400 hover:bg-amber-400'
+                  : 'bg-slate-800 text-indigo-300 border-slate-700 hover:bg-indigo-600 hover:text-white'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {remoteUpdate
+                  ? `Update to v${remoteUpdate.version} APK`
+                  : isCheckingUpdate
+                  ? 'Checking...'
+                  : 'Check App Update'}
+              </span>
+            </button>
+          )}
+
           {typeof window !== 'undefined' &&
             !Capacitor.isNativePlatform() &&
             !window.matchMedia('(display-mode: standalone)').matches &&
             (window.navigator as any).standalone !== true && (
               <div className="flex flex-wrap items-center gap-2">
                 <a
-                  href={import.meta.env.VITE_APK_DOWNLOAD_URL || '/POPT-Master.apk'}
+                  href={DEFAULT_APK_DOWNLOAD_URL}
                   download="POPT-Master.apk"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-indigo-300 hover:text-white hover:bg-indigo-600 transition-all border border-slate-700"
                   title="Download Android APK"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Download Android APK</span>
+                  <span>Download Android APK (v{APP_VERSION})</span>
                 </a>
 
                 {import.meta.env.VITE_IOS_DOWNLOAD_URL ? (

@@ -85,7 +85,7 @@ export async function exportCompressedDatabaseBackup(): Promise<BackupResult> {
     await Share.share({
       title: 'POPT Master Database Backup',
       text: `Compressed database backup (${dateStamp})`,
-      url: saved.uri,
+      files: [saved.uri],
       dialogTitle: 'Save or Share Database Backup'
     });
   } else {

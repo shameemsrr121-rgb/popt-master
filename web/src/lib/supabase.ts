@@ -110,6 +110,9 @@ export async function uploadPoAttachment(file: File, prefix: string = 'po'): Pro
   let optimized: { file: File; dataUrl: string } | null = null;
   try {
     optimized = await optimizeImage(file);
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return optimized.dataUrl;
+    }
     const uploadFile = optimized.file;
     const fileExt = uploadFile.name.split('.').pop() || 'jpg';
     const fileName = `${prefix}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`;

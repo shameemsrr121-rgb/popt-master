@@ -600,21 +600,32 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       updateLineItem(index, { photo_uri: previewUrl });
     }
     setUploadingIndices((prev) => ({ ...prev, [index]: true }));
+    let resolvedUrl: string | null = null;
     try {
       const uploadedUrl = await uploadPoAttachment(file, `dress_${index + 1}`);
       const finalUrl = uploadedUrl || (await fileToOptimizedDataUrl(file));
       if (finalUrl) {
+        resolvedUrl = finalUrl;
         updateLineItem(index, { photo_uri: finalUrl });
       }
     } catch (err: any) {
       console.error('Error uploading line item photo, applying fallback:', err);
       try {
         const fallbackDataUrl = await fileToOptimizedDataUrl(file);
+        resolvedUrl = fallbackDataUrl;
         updateLineItem(index, { photo_uri: fallbackDataUrl });
       } catch {
         alert('Error processing item photo.');
       }
     } finally {
+      if (resolvedUrl && previewUrl) {
+        setSnapOptionsModal((prev) =>
+          prev && prev.previewUrl === previewUrl ? { ...prev, previewUrl: resolvedUrl! } : prev
+        );
+        if (previewUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(previewUrl);
+        }
+      }
       setUploadingIndices((prev) => {
         const next = { ...prev };
         delete next[index];
