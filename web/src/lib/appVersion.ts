@@ -2,8 +2,7 @@ export const APP_VERSION = '2.1.0';
 export const APP_VERSION_CODE = 3;
 
 export const DEFAULT_APK_DOWNLOAD_URL =
-  import.meta.env.VITE_APK_DOWNLOAD_URL ||
-  'https://github.com/shameemsrr121-rgb/popt-master/releases/latest/download/POPT-Master.apk';
+  import.meta.env.VITE_APK_DOWNLOAD_URL || '/POPT-Master.apk';
 
 export const VERSION_MANIFEST_URL = 'https://popt-master.vercel.app/version.json';
 
