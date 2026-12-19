@@ -20,7 +20,9 @@ export const SearchableSupplierSelect: React.FC<SearchableSupplierSelectProps> =
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const selectedSupplier = suppliers.find((s) => s.id === value);
+  const selectedSupplier = value
+    ? suppliers.find((s) => Number(s.id) === Number(value))
+    : undefined;
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -76,20 +78,44 @@ export const SearchableSupplierSelect: React.FC<SearchableSupplierSelectProps> =
           className="sr-only"
         />
       )}
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs flex items-center justify-between gap-2 text-left"
-      >
-        <span className={`truncate ${selectedSupplier ? 'text-slate-900' : 'text-slate-500'}`}>
-          {selectedSupplier
-            ? `${selectedSupplier.name}${selectedSupplier.code ? ` (${selectedSupplier.code})` : ''}`
-            : '-- Choose Supplier --'}
-        </span>
-        <ChevronDown
-          className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-        />
-      </button>
+      <div className="relative flex items-center">
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          className={`w-full px-3 ${selectedSupplier ? 'pr-14' : 'pr-9'} py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs flex items-center justify-between gap-2 text-left min-h-[42px]`}
+        >
+          <span className={`truncate ${selectedSupplier ? 'text-slate-900' : 'text-slate-400 font-normal'}`}>
+            {selectedSupplier
+              ? `${selectedSupplier.name}${selectedSupplier.code ? ` (${selectedSupplier.code})` : ''}`
+              : 'Select Supplier...'}
+          </span>
+        </button>
+        {selectedSupplier && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChange(0);
+              setQuery('');
+            }}
+            title="Clear supplier"
+            aria-label="Clear supplier"
+            className="absolute right-8 text-slate-400 hover:text-slate-600 p-1"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          aria-label="Toggle supplier dropdown"
+          className="absolute right-2.5 text-slate-400 hover:text-slate-600 p-0.5"
+        >
+          <ChevronDown
+            className={`w-4 h-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+      </div>
 
       {isOpen && (
         <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
@@ -123,7 +149,7 @@ export const SearchableSupplierSelect: React.FC<SearchableSupplierSelectProps> =
               </div>
             ) : (
               filteredSuppliers.map((s) => {
-                const isSelected = s.id === value;
+                const isSelected = Boolean(value) && Number(s.id) === Number(value);
                 return (
                   <button
                     key={s.id}
@@ -200,7 +226,7 @@ export const SearchableDepartmentInput: React.FC<SearchableDepartmentInputProps>
     }
   }, [isOpen]);
 
-  const activeFilter = (searchQuery || value).trim().toLowerCase();
+  const activeFilter = searchQuery.trim().toLowerCase();
   const filteredOptions = useMemo(
     () =>
       activeFilter

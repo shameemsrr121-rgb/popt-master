@@ -28,7 +28,7 @@ import {
 import { PurchaseOrder, PurchaseOrderItem, Supplier, Location, InventoryItem, CompanyProfile, User, StoreHierarchyItem } from '../types';
 import { supabase, uploadPoAttachment, fileToOptimizedDataUrl, deletePoAttachmentsFromStorage } from '../lib/supabase';
 import { sharePurchaseOrderOnWhatsApp } from '../lib/whatsappShare';
-import { getStoreHierarchy, getCachedStoreHierarchy } from '../lib/storeHierarchy';
+import { getStoreHierarchy, getCachedStoreHierarchy, saveStoreHierarchyItem, isTextileDepartment, formatQtyValue } from '../lib/storeHierarchy';
 import { ALL_SIZE_CHART_OPTIONS, calculateSizeCount, computeAutoQuantity, parseSizeRange, formatSizeRange } from '../lib/sizeChart';
 import { expandPoItemsPerPic, parsePhotoList } from '../lib/photoList';
 import { CameraCaptureDialog } from './CameraCaptureDialog';
@@ -54,6 +54,7 @@ interface PurchaseOrdersViewProps {
   setIsCreateOpen: (open: boolean) => void;
   onOrdersChanged?: () => Promise<unknown> | void;
   onPendingQueueChanged?: () => Promise<unknown> | void;
+  onSupplierCreated?: (supplier: Supplier) => void;
 }
 
 export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
@@ -69,7 +70,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   isCreateOpen,
   setIsCreateOpen,
   onOrdersChanged,
-  onPendingQueueChanged
+  onPendingQueueChanged,
+  onSupplierCreated
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [poFeedback, setPoFeedback] = useState<{ type: 'synced' | 'queued'; message: string } | null>(null);
@@ -79,14 +81,39 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState('ALL');
   const [selectedDateFilter, setSelectedDateFilter] = useState('');
 
-  // Form states for Create PO
-  const [supplierId, setSupplierId] = useState<number>(suppliers[0]?.id || 0);
-  
+  // Form states for Create PO (supplier defaults to blank)
+  const [supplierId, setSupplierId] = useState<number>(0);
+  const [localAddedSuppliers, setLocalAddedSuppliers] = useState<Supplier[]>([]);
+
+  const mergedSuppliers = useMemo(() => {
+    const map = new Map<number, Supplier>();
+    suppliers.forEach((s) => map.set(Number(s.id), s));
+    localAddedSuppliers.forEach((s) => {
+      if (!map.has(Number(s.id))) {
+        map.set(Number(s.id), s);
+      }
+    });
+    return Array.from(map.values());
+  }, [suppliers, localAddedSuppliers]);
+
   // Store Hierarchy State & Department auto-lookup
   const [hierarchyList, setHierarchyList] = useState<StoreHierarchyItem[]>(getCachedStoreHierarchy);
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [autoDivision, setAutoDivision] = useState('');
   const [autoSection, setAutoSection] = useState('');
+
+  const isPoTextile = useMemo(
+    () => isTextileDepartment(selectedDepartment, autoDivision, hierarchyList, inventory),
+    [selectedDepartment, autoDivision, hierarchyList, inventory]
+  );
+
+  // Quick Add Department states
+  const [showQuickAddDept, setShowQuickAddDept] = useState(false);
+  const [quickDeptName, setQuickDeptName] = useState('');
+  const [quickDeptDivision, setQuickDeptDivision] = useState('');
+  const [quickDeptSection, setQuickDeptSection] = useState('');
+  const [quickDeptType, setQuickDeptType] = useState<'Textile' | 'Readymade'>('Readymade');
+  const [isSavingDept, setIsSavingDept] = useState(false);
 
   const departmentOptions = useMemo(
     () =>
@@ -141,41 +168,147 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [quickSuppLocation, setQuickSuppLocation] = useState('');
   const [isSavingSupplier, setIsSavingSupplier] = useState(false);
 
-  // Sync supplierId when suppliers load or change
+  // Clear local fallback entries once parent suppliers list includes them
   useEffect(() => {
-    if (suppliers.length > 0 && (!supplierId || !suppliers.some(s => s.id === supplierId))) {
-      setSupplierId(suppliers[0].id);
-    }
-  }, [suppliers, supplierId]);
+    if (localAddedSuppliers.length === 0) return;
+    const parentIds = new Set(suppliers.map((s) => Number(s.id)));
+    setLocalAddedSuppliers((prev) => {
+      const remaining = prev.filter((s) => !parentIds.has(Number(s.id)));
+      return remaining.length === prev.length ? prev : remaining;
+    });
+  }, [suppliers, localAddedSuppliers.length]);
 
-  const handleQuickAddSupplier = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickSuppName.trim()) return;
+  const handleQuickAddSupplier = async () => {
+    const cleanName = quickSuppName.trim();
+    if (!cleanName || isSavingSupplier) return;
+
+    // Avoid creating duplicate supplier with the same name
+    const existing = mergedSuppliers.find(
+      (s) => s.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (existing) {
+      setSupplierId(Number(existing.id));
+      setQuickSuppName('');
+      setQuickSuppPhone('');
+      setQuickSuppGst('');
+      setQuickSuppLocation('');
+      setShowQuickAddSupplier(false);
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      alert('Please connect to the internet to add a new supplier.');
+      return;
+    }
+
     setIsSavingSupplier(true);
     try {
-      const code = `SUP-${quickSuppName.trim().slice(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+      const code = `SUP-${cleanName.slice(0, 3).toUpperCase().replace(/[^A-Z0-9]/g, 'X')}-${Math.floor(100 + Math.random() * 900)}`;
       const { data, error } = await supabase.from('suppliers').insert({
-        name: quickSuppName.trim(),
+        name: cleanName,
         code: code,
-        phone: quickSuppPhone.trim() || null,
-        gst_number: quickSuppGst.trim() || null,
-        address: quickSuppLocation.trim() || ''
+        phone: quickSuppPhone.trim(),
+        gst_number: quickSuppGst.trim(),
+        address: quickSuppLocation.trim()
       }).select().single();
 
       if (error) throw error;
       if (data) {
-        setSupplierId(data.id);
+        const createdSupplier: Supplier = {
+          ...(data as Supplier),
+          id: Number(data.id),
+        };
+        setLocalAddedSuppliers((prev) => {
+          if (prev.some((s) => Number(s.id) === createdSupplier.id)) return prev;
+          return [...prev, createdSupplier];
+        });
+        onSupplierCreated?.(createdSupplier);
+        setSupplierId(createdSupplier.id);
       }
       setQuickSuppName('');
       setQuickSuppPhone('');
       setQuickSuppGst('');
       setQuickSuppLocation('');
       setShowQuickAddSupplier(false);
-      onRefresh();
+      if (!onSupplierCreated) {
+        onRefresh();
+      }
     } catch (err: any) {
       alert(`Error adding supplier: ${err.message}`);
     } finally {
       setIsSavingSupplier(false);
+    }
+  };
+
+  const handleQuickAddDepartment = async () => {
+    const deptName = quickDeptName.trim();
+    if (!deptName || isSavingDept) return;
+    setIsSavingDept(true);
+    try {
+      const resolvedType: 'Textile' | 'Readymade' =
+        quickDeptType === 'Textile' || deptName.toLowerCase().includes('textile')
+          ? 'Textile'
+          : 'Readymade';
+      const resolvedDivision =
+        quickDeptDivision.trim() || (resolvedType === 'Textile' ? 'Textile' : 'Readymade');
+      const resolvedSection = quickDeptSection.trim();
+
+      const existing = hierarchyList.find(
+        (h) =>
+          h.department.trim().toLowerCase() === deptName.toLowerCase() &&
+          h.division.trim().toLowerCase() === resolvedDivision.toLowerCase() &&
+          h.section.trim().toLowerCase() === resolvedSection.toLowerCase()
+      );
+
+      const saved = existing
+        ? existing
+        : await saveStoreHierarchyItem({
+            division: resolvedDivision,
+            section: resolvedSection,
+            department: deptName,
+            type: resolvedType,
+          });
+
+      if (!existing) {
+        setHierarchyList((prev) => {
+          const exists = prev.some(
+            (h) =>
+              h.division.toLowerCase() === saved.division.toLowerCase() &&
+              h.section.toLowerCase() === saved.section.toLowerCase() &&
+              h.department.toLowerCase() === saved.department.toLowerCase()
+          );
+          return exists ? prev : [...prev, saved];
+        });
+      }
+
+      setSelectedDepartment(saved.department);
+      setAutoDivision(saved.division);
+      setAutoSection(saved.section);
+      setLineItemsSynced((prevItems) =>
+        prevItems.map((item) => {
+          const taxable = Number(item.quantity_ordered || 0) * Number(item.unit_price || 0);
+          return {
+            ...item,
+            department: saved.department,
+            division: saved.division,
+            section: saved.section,
+            tax_percent: 0,
+            taxable_amount: taxable,
+            tax_amount: 0,
+            total_price: taxable,
+          };
+        })
+      );
+
+      setQuickDeptName('');
+      setQuickDeptDivision('');
+      setQuickDeptSection('');
+      setQuickDeptType('Readymade');
+      setShowQuickAddDept(false);
+    } catch (err: any) {
+      alert(`Error adding department: ${err.message}`);
+    } finally {
+      setIsSavingDept(false);
     }
   };
 
@@ -188,7 +321,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     }
   };
 
-  // Load hierarchy list
+  // Load hierarchy list & refresh cached entries whenever Create PO opens
   useEffect(() => {
     getStoreHierarchy().then(data => {
       if (Array.isArray(data)) {
@@ -196,6 +329,15 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       }
     });
   }, []);
+
+  useEffect(() => {
+    if (isCreateOpen) {
+      const cached = getCachedStoreHierarchy();
+      if (cached.length > 0) {
+        setHierarchyList(cached);
+      }
+    }
+  }, [isCreateOpen]);
 
   // Keep selected branches clean of warehouse entries (branches are optional)
   useEffect(() => {
@@ -230,7 +372,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       setAutoSection(match.section);
 
       // Update all line items with this department & auto-looked up hierarchy
-      setLineItems(prevItems =>
+      setLineItemsSynced(prevItems =>
         prevItems.map((item) => {
           const taxable = Number(item.quantity_ordered || 0) * Number(item.unit_price || 0);
           return {
@@ -248,7 +390,20 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     } else {
       // If user typed a brand new department not in hierarchy yet
       if (deptName) {
-        setAutoDivision('Readymade');
+        const looksTextile = trimmedDept.includes('textile');
+        const fallbackDiv = looksTextile ? 'Textile' : 'Readymade';
+        setAutoDivision(fallbackDiv);
+        setAutoSection('');
+        setLineItemsSynced(prevItems =>
+          prevItems.map((item) => ({
+            ...item,
+            department: deptName,
+            division: fallbackDiv,
+            section: ''
+          }))
+        );
+      } else {
+        setAutoDivision('');
         setAutoSection('');
       }
     }
@@ -325,7 +480,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [preloadedWhatsAppPdfBlob, setPreloadedWhatsAppPdfBlob] = useState<Blob | null>(null);
 
   const handleOpenWhatsAppShare = (po: PurchaseOrder) => {
-    const supp = suppliers.find(s => s.id === po.supplier_id || s.name.toLowerCase() === po.supplier_name.toLowerCase());
+    const supp = mergedSuppliers.find(s => Number(s.id) === Number(po.supplier_id) || s.name.toLowerCase() === po.supplier_name.toLowerCase());
     setWhatsAppPhoneInput(supp?.phone || '');
     setPreloadedWhatsAppPdfBlob(null);
     setWhatsAppModalPO(po);
@@ -339,7 +494,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     if (!whatsAppModalPO) return;
     setIsSharingWhatsApp(true);
     try {
-      const supp = suppliers.find(s => s.id === whatsAppModalPO.supplier_id || s.name.toLowerCase() === whatsAppModalPO.supplier_name.toLowerCase());
+      const supp = mergedSuppliers.find(s => Number(s.id) === Number(whatsAppModalPO.supplier_id) || s.name.toLowerCase() === whatsAppModalPO.supplier_name.toLowerCase());
       await sharePurchaseOrderOnWhatsApp(
         whatsAppModalPO,
         supp,
@@ -362,7 +517,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     if (downloadingPdfId === po.id) return;
     setDownloadingPdfId(po.id);
     try {
-      const supp = suppliers.find(s => s.id === po.supplier_id || s.name.toLowerCase() === po.supplier_name.toLowerCase());
+      const supp = mergedSuppliers.find(s => Number(s.id) === Number(po.supplier_id) || s.name.toLowerCase() === po.supplier_name.toLowerCase());
       const { downloadPurchaseOrderPDF } = await import('../lib/pdfGenerator');
       await downloadPurchaseOrderPDF(po, supp, companyProfile);
     } catch (err: any) {
@@ -669,13 +824,20 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       item => Number(item.quantity_ordered) <= 0
     );
     if (invalidItemIndex !== -1) {
-      alert(`Item #${invalidItemIndex + 1} must have a Quantity greater than 0.`);
+      alert(`Item #${invalidItemIndex + 1} must have ${isPoTextile ? 'MTR' : 'a Quantity'} greater than 0.`);
+      return;
+    }
+    const nonIntIndex = lineItems.findIndex(
+      item => !Number.isInteger(Number(item.quantity_ordered))
+    );
+    if (nonIntIndex !== -1) {
+      alert(`Item #${nonIntIndex + 1} ${isPoTextile ? 'MTR' : 'Quantity'} must be a whole number (decimals are not supported by the current database schema).`);
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const selectedSupplier = suppliers.find(s => s.id === Number(supplierId));
+      const selectedSupplier = mergedSuppliers.find(s => Number(s.id) === Number(supplierId));
       const supplierName = selectedSupplier?.name || 'Selected Vendor';
 
       const orderDateMillis = Date.now();
@@ -721,6 +883,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       const publishResult = await publishOrQueuePurchaseOrder(draft);
 
       setIsCreateOpen(false);
+      setSupplierId(0);
+      setShowQuickAddSupplier(false);
+      setShowQuickAddDept(false);
       setNotes('');
       setManualQtyIndices({});
       setSnapOptionsModal(null);
@@ -800,46 +965,58 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     }
   };
 
-  // Extract unique filter options for PO list
-  const poSupplierOptions = Array.from(new Set(orders.map(o => o.supplier_name).filter(Boolean))).sort();
-  const poDepartmentOptions = Array.from(new Set(
-    orders
-      .flatMap(o => (o.items || []).map(i => i.department).concat([o.department || '']))
-      .filter((d): d is string => Boolean(d) && (d ?? '').trim().toLowerCase() !== 'general')
-  )).sort();
+  // Extract unique filter options for PO list (memoized to avoid re-scanning on every modal keystroke)
+  const poSupplierOptions = useMemo(
+    () => Array.from(new Set(orders.map(o => o.supplier_name).filter(Boolean))).sort(),
+    [orders]
+  );
+  const poDepartmentOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          orders
+            .flatMap(o => (o.items || []).map(i => i.department).concat([o.department || '']))
+            .filter((d): d is string => Boolean(d) && (d ?? '').trim().toLowerCase() !== 'general')
+        )
+      ).sort(),
+    [orders]
+  );
 
-  // Filtered orders with Slicers
-  const filteredOrders = orders.filter(po => {
+  // Filtered orders with Slicers (memoized)
+  const filteredOrders = useMemo(() => {
     const q = searchQuery.toLowerCase();
-    const matchesSearch = po.po_number.toLowerCase().includes(q) ||
-      po.supplier_name.toLowerCase().includes(q) ||
-      (po.notes && po.notes.toLowerCase().includes(q)) ||
-      (po.items || []).some(i =>
-        (i.item_name || '').toLowerCase().includes(q) ||
-        (i.c4_colour || '').toLowerCase().includes(q) ||
-        (i.c3_design || '').toLowerCase().includes(q) ||
-        (i.c1_brand || '').toLowerCase().includes(q) ||
-        (i.c2_size || '').toLowerCase().includes(q) ||
-        (i.department || '').toLowerCase().includes(q)
-      );
-    
-    const matchesStatus = statusFilter === 'ALL' || po.status === statusFilter;
+    return orders.filter(po => {
+      const matchesSearch = !q ||
+        po.po_number.toLowerCase().includes(q) ||
+        po.supplier_name.toLowerCase().includes(q) ||
+        (po.notes && po.notes.toLowerCase().includes(q)) ||
+        (po.items || []).some(i =>
+          (i.item_name || '').toLowerCase().includes(q) ||
+          (i.c4_colour || '').toLowerCase().includes(q) ||
+          (i.c3_design || '').toLowerCase().includes(q) ||
+          (i.c1_brand || '').toLowerCase().includes(q) ||
+          (i.c2_size || '').toLowerCase().includes(q) ||
+          (i.department || '').toLowerCase().includes(q)
+        );
 
-    const matchesSupplier = selectedSupplierFilter === 'ALL' || po.supplier_name === selectedSupplierFilter;
+      const matchesStatus = statusFilter === 'ALL' || po.status === statusFilter;
 
-    const matchesDept = selectedDepartmentFilter === 'ALL' || 
-      (po.department || '').toLowerCase() === selectedDepartmentFilter.toLowerCase() ||
-      (po.items || []).some(i => (i.department || '').toLowerCase() === selectedDepartmentFilter.toLowerCase());
+      const matchesSupplier = selectedSupplierFilter === 'ALL' || po.supplier_name === selectedSupplierFilter;
 
-    let matchesDate = true;
-    if (selectedDateFilter) {
-      const orderDateIso = new Date(Number(po.order_date_millis)).toISOString().split('T')[0];
-      const createdDateIso = po.created_at ? new Date(po.created_at).toISOString().split('T')[0] : '';
-      matchesDate = orderDateIso === selectedDateFilter || createdDateIso === selectedDateFilter;
-    }
+      const matchesDept = selectedDepartmentFilter === 'ALL' ||
+        (po.department || '').toLowerCase() === selectedDepartmentFilter.toLowerCase() ||
+        (po.items || []).some(i => (i.department || '').toLowerCase() === selectedDepartmentFilter.toLowerCase());
 
-    return matchesSearch && matchesStatus && matchesSupplier && matchesDept && matchesDate;
-  });
+      let matchesDate = true;
+      if (selectedDateFilter) {
+        const orderDateIso = new Date(Number(po.order_date_millis)).toISOString().split('T')[0];
+        const createdDateIso = po.created_at ? new Date(po.created_at).toISOString().split('T')[0] : '';
+        matchesDate = orderDateIso === selectedDateFilter || createdDateIso === selectedDateFilter;
+      }
+
+      return matchesSearch && matchesStatus && matchesSupplier && matchesDept && matchesDate;
+    });
+  }, [orders, searchQuery, statusFilter, selectedSupplierFilter, selectedDepartmentFilter, selectedDateFilter]);
 
   const clearPOFilters = () => {
     setSearchQuery('');
@@ -1279,13 +1456,13 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     ) : (
                       <>
                         <SearchableSupplierSelect
-                          suppliers={suppliers}
+                          suppliers={mergedSuppliers}
                           value={supplierId}
                           onChange={(id) => setSupplierId(id)}
                           required
                         />
 
-                        {suppliers.length === 0 && (
+                        {mergedSuppliers.length === 0 && (
                           <div className="mt-1.5 flex items-center justify-between text-xs text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200">
                             <span>No suppliers loaded.</span>
                             <div className="flex items-center gap-2">
@@ -1314,26 +1491,138 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
                   {/* Step 2: Department (Auto-inserts Division & Section!) */}
                   <div>
-                    <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">2</span>
-                      Department * (Auto-Hierarchy)
-                    </label>
-                    <SearchableDepartmentInput
-                      options={departmentOptions}
-                      value={selectedDepartment}
-                      onChange={(dept) => handleDepartmentChange(dept)}
-                      placeholder="Type or select Department..."
-                      required
-                    />
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">2</span>
+                        Department * (Auto-Hierarchy)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickAddDept((prev) => !prev)}
+                        className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline flex items-center gap-0.5"
+                      >
+                        <Plus className="w-3 h-3" />
+                        {showQuickAddDept ? 'Cancel' : 'New Department'}
+                      </button>
+                    </div>
 
-                    {/* Auto-populated Hierarchy badge */}
-                    {(autoDivision || autoSection) && (
-                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
-                          <Sparkles className="w-3 h-3 text-emerald-600" />
-                          <span>Auto: {autoDivision || 'MENS'} &gt; {autoSection || 'FORMALS'}</span>
+                    {showQuickAddDept ? (
+                      <div className="p-2.5 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-indigo-900">Quick Add Department</span>
+                          <button
+                            type="button"
+                            onClick={() => setShowQuickAddDept(false)}
+                            className="text-slate-400 hover:text-slate-600"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
                         </div>
+                        <input
+                          type="text"
+                          placeholder="Department Name * (e.g. Shirts, Textile)"
+                          value={quickDeptName}
+                          onChange={(e) => setQuickDeptName(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="Division (optional)"
+                            value={quickDeptDivision}
+                            onChange={(e) => setQuickDeptDivision(e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Section (optional)"
+                            value={quickDeptSection}
+                            onChange={(e) => setQuickDeptSection(e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <label
+                            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer text-[11px] font-semibold ${
+                              quickDeptType === 'Readymade'
+                                ? 'bg-blue-50 border-blue-400 text-blue-900'
+                                : 'bg-white border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="quickDeptType"
+                              checked={quickDeptType === 'Readymade'}
+                              onChange={() => setQuickDeptType('Readymade')}
+                            />
+                            Readymade (Qty)
+                          </label>
+                          <label
+                            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer text-[11px] font-semibold ${
+                              quickDeptType === 'Textile'
+                                ? 'bg-amber-50 border-amber-400 text-amber-900'
+                                : 'bg-white border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="quickDeptType"
+                              checked={quickDeptType === 'Textile'}
+                              onChange={() => setQuickDeptType('Textile')}
+                            />
+                            Textile (MTR)
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleQuickAddDepartment}
+                          disabled={!quickDeptName.trim() || isSavingDept}
+                          className="w-full py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold transition-colors"
+                        >
+                          {isSavingDept ? 'Saving...' : 'Add & Select Department'}
+                        </button>
                       </div>
+                    ) : (
+                      <>
+                        <SearchableDepartmentInput
+                          options={departmentOptions}
+                          value={selectedDepartment}
+                          onChange={(dept) => handleDepartmentChange(dept)}
+                          placeholder="Type or select Department..."
+                          required
+                        />
+
+                        {departmentOptions.length === 0 && (
+                          <div className="mt-1.5 flex items-center justify-between text-xs text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200">
+                            <span>No departments added yet.</span>
+                            <button
+                              type="button"
+                              onClick={() => setShowQuickAddDept(true)}
+                              className="font-bold text-indigo-700 underline"
+                            >
+                              + Add One
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Auto-populated Hierarchy badge */}
+                        {(autoDivision || autoSection) && (
+                          <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                              <Sparkles className="w-3 h-3 text-emerald-600" />
+                              <span>
+                                Auto: {autoDivision || 'Readymade'}
+                                {autoSection ? ` > ${autoSection}` : ''}
+                              </span>
+                            </div>
+                            {isPoTextile && (
+                              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">
+                                <span>Unit: MTR</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -1471,7 +1760,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               />
                               <select
                                 aria-label={`Pick start size for product ${idx + 1}`}
-                                value={ALL_SIZE_CHART_OPTIONS.includes(startSize as any) ? startSize : ''}
+                                value={
+                                  ALL_SIZE_CHART_OPTIONS.includes(startSize.trim().toUpperCase() as any)
+                                    ? startSize.trim().toUpperCase()
+                                    : ''
+                                }
                                 onChange={(e) => {
                                   if (e.target.value) handleSizeRangeChange(idx, e.target.value, endSize);
                                 }}
@@ -1497,7 +1790,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               />
                               <select
                                 aria-label={`Pick end size for product ${idx + 1}`}
-                                value={ALL_SIZE_CHART_OPTIONS.includes(endSize as any) ? endSize : ''}
+                                value={
+                                  ALL_SIZE_CHART_OPTIONS.includes(endSize.trim().toUpperCase() as any)
+                                    ? endSize.trim().toUpperCase()
+                                    : ''
+                                }
                                 onChange={(e) => {
                                   if (e.target.value) handleSizeRangeChange(idx, startSize, e.target.value);
                                 }}
@@ -1641,7 +1938,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           <div className="grid grid-cols-2 gap-2">
                             <div>
                               <div className="flex items-center justify-between gap-1 mb-1">
-                                <label className="block text-[11px] font-semibold text-slate-600">Qty *</label>
+                                <label className="block text-[11px] font-semibold text-slate-600">
+                                  {isPoTextile ? 'MTR *' : 'Qty *'}
+                                </label>
                                 {manualQtyIndices[idx] && (() => {
                                   const auto = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand);
                                   return auto && auto.totalQty !== Number(item.quantity_ordered) ? (
@@ -1659,6 +1958,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                 type="number"
                                 inputMode="numeric"
                                 min="1"
+                                step="1"
                                 placeholder="1"
                                 value={item.quantity_ordered === 0 ? '' : item.quantity_ordered}
                                 onChange={(e) => handleManualQtyChange(idx, e.target.value)}
@@ -1697,7 +1997,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         <th className="p-3 w-24 min-w-[90px]">Colour</th>
                         <th className="p-3 w-24 min-w-[90px]">Set</th>
                         <th className="p-3 min-w-[120px]">Design</th>
-                        <th className="p-3 w-20 min-w-[72px]">Qty *</th>
+                        <th className="p-3 w-20 min-w-[72px]">{isPoTextile ? 'MTR *' : 'Qty *'}</th>
                         <th className="p-3 w-28 min-w-[100px]">Cost Rate (₹)</th>
                         <th className="p-3 w-10"></th>
                       </tr>
@@ -1852,11 +2152,13 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               />
                             </td>
 
-                            {/* 6. Qty (Mandatory) */}
+                            {/* 6. Qty / MTR (Mandatory) */}
                             <td className="p-2">
                               <input
                                 type="number"
+                                inputMode="numeric"
                                 min="1"
+                                step="1"
                                 placeholder="1"
                                 value={item.quantity_ordered === 0 ? '' : item.quantity_ordered}
                                 onChange={(e) => handleManualQtyChange(idx, e.target.value)}
@@ -1948,9 +2250,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       <span className="font-semibold text-slate-900">{lineItems.length}</span>
                     </div>
                     <div className="flex justify-between text-xs text-slate-600">
-                      <span>Total Quantity:</span>
+                      <span>{isPoTextile ? 'Total MTR:' : 'Total Quantity:'}</span>
                       <span className="font-semibold text-slate-900">
-                        {lineItems.reduce((sum, item) => sum + (Number(item.quantity_ordered) || 0), 0)} pcs
+                        {formatQtyValue(lineItems.reduce((sum, item) => sum + (Number(item.quantity_ordered) || 0), 0))}{' '}
+                        {isPoTextile ? 'mtr' : 'pcs'}
                       </span>
                     </div>
                   </div>
@@ -2118,6 +2421,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   const expandedRows = expandPoItemsPerPic(selectedPOForView);
 
                   return expandedRows.map(({ item, photoUrl, colour, setOption, qty, unitPrice, total }, rowIdx) => {
+                    const rowIsTextile = isTextileDepartment(
+                      item.department || selectedPOForView.department,
+                      item.division || selectedPOForView.division,
+                      hierarchyList,
+                      inventory
+                    );
                     const designLabel =
                       item.c3_design?.trim() ||
                       (item.item_name &&
@@ -2185,8 +2494,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             <div className="font-bold text-amber-900">{setOption || '—'}</div>
                           </div>
                           <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
-                            <div className="text-[10px] uppercase font-bold text-slate-400">Qty</div>
-                            <div className="font-extrabold text-slate-900">{qty} pcs</div>
+                            <div className="text-[10px] uppercase font-bold text-slate-400">
+                              {rowIsTextile ? 'MTR' : 'Qty'}
+                            </div>
+                            <div className="font-extrabold text-slate-900">
+                              {formatQtyValue(qty)} {rowIsTextile ? 'mtr' : 'pcs'}
+                            </div>
                           </div>
                           <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
                             <div className="text-[10px] uppercase font-bold text-slate-400">Cost Rate</div>
@@ -2212,29 +2525,54 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               </div>
 
               {/* Approximate Grand Total Summary (no tax value) */}
-              <div className="flex justify-end pt-2">
-                <div className="w-full sm:w-80 space-y-2 text-xs">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Total Quantity:</span>
-                    <span className="font-semibold text-slate-900">
-                      {(selectedPOForView.items || []).reduce((sum, it) => sum + (Number(it.quantity_ordered) || 0), 0)} pcs
-                    </span>
+              {(() => {
+                const viewItems = selectedPOForView.items || [];
+                const viewIsTextile =
+                  viewItems.length > 0
+                    ? viewItems.every((it) =>
+                        isTextileDepartment(
+                          it.department || selectedPOForView.department,
+                          it.division || selectedPOForView.division,
+                          hierarchyList,
+                          inventory
+                        )
+                      )
+                    : isTextileDepartment(
+                        selectedPOForView.department,
+                        selectedPOForView.division,
+                        hierarchyList,
+                        inventory
+                      );
+                const viewTotalQty = viewItems.reduce(
+                  (sum, it) => sum + (Number(it.quantity_ordered) || 0),
+                  0
+                );
+                return (
+                  <div className="flex justify-end pt-2">
+                    <div className="w-full sm:w-80 space-y-2 text-xs">
+                      <div className="flex justify-between text-slate-600">
+                        <span>{viewIsTextile ? 'Total MTR:' : 'Total Quantity:'}</span>
+                        <span className="font-semibold text-slate-900">
+                          {formatQtyValue(viewTotalQty)} {viewIsTextile ? 'mtr' : 'pcs'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-sm font-extrabold text-slate-900 border-t pt-2">
+                        <span>Grand Total (Approx.):</span>
+                        <span>
+                          ₹{(
+                            viewItems.length > 0
+                              ? viewItems.reduce(
+                                  (sum, it) => sum + (Number(it.quantity_ordered) || 0) * (Number(it.unit_price) || 0),
+                                  0
+                                )
+                              : Number(selectedPOForView.subtotal || selectedPOForView.total_amount || 0)
+                          ).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex justify-between text-sm font-extrabold text-slate-900 border-t pt-2">
-                    <span>Grand Total (Approx.):</span>
-                    <span>
-                      ₹{(
-                        (selectedPOForView.items || []).length > 0
-                          ? (selectedPOForView.items || []).reduce(
-                              (sum, it) => sum + (Number(it.quantity_ordered) || 0) * (Number(it.unit_price) || 0),
-                              0
-                            )
-                          : Number(selectedPOForView.subtotal || selectedPOForView.total_amount || 0)
-                      ).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Notes */}
               {selectedPOForView.notes && (
@@ -2420,7 +2758,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <div className="flex items-center justify-between gap-1 mb-1">
-                      <label className="block text-xs font-semibold text-slate-700">Qty</label>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        {isPoTextile ? 'MTR' : 'Qty'}
+                      </label>
                       {snapOptionsModal.isManualQty && modalAutoQty && (
                         <button
                           type="button"
@@ -2441,6 +2781,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       type="number"
                       inputMode="numeric"
                       min="1"
+                      step="1"
                       placeholder="1"
                       value={snapOptionsModal.qty}
                       onChange={(e) => {
@@ -2474,10 +2815,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 {modalAutoQty && !snapOptionsModal.isManualQty && (
                   <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-semibold flex items-center justify-between gap-2">
                     <span>
-                      Auto Qty ({modalAutoQty.sizeCount} {modalAutoQty.sizeCount === 1 ? 'size' : 'sizes'} × {modalAutoQty.colourCount} colour × {modalAutoQty.setCount} set)
+                      {isPoTextile ? 'Auto MTR' : 'Auto Qty'} ({modalAutoQty.sizeCount} {modalAutoQty.sizeCount === 1 ? 'size' : 'sizes'} × {modalAutoQty.colourCount} colour × {modalAutoQty.setCount} set)
                     </span>
                     <span className="text-xs font-extrabold text-emerald-900 shrink-0">
-                      {modalAutoQty.totalQty} pcs
+                      {modalAutoQty.totalQty} {isPoTextile ? 'mtr' : 'pcs'}
                     </span>
                   </div>
                 )}

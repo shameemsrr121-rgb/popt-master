@@ -3,6 +3,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { PurchaseOrder, Supplier, CompanyProfile } from '../types';
 import { expandPoItemsPerPic } from './photoList';
+import { getCachedStoreHierarchy, isTextileDepartment, formatQtyValue } from './storeHierarchy';
 
 /**
  * Format clean, human-readable WhatsApp message text with order details.
@@ -22,6 +23,7 @@ export function formatPurchaseOrderWhatsAppMessage(
       })
     : 'N/A';
 
+  const cachedHierarchy = getCachedStoreHierarchy();
   const expandedRows = expandPoItemsPerPic(po);
   const itemsText = expandedRows.length > 0
     ? expandedRows.map((row, idx) => {
@@ -36,7 +38,14 @@ export function formatPurchaseOrderWhatsAppMessage(
           row.setOption ? `Set: ${row.setOption}` : ''
         ].filter(Boolean).join(', ');
         const metaSuffix = meta ? ` (${meta})` : '';
-        return `${idx + 1}. *${label}*${metaSuffix} - ${row.qty} pcs @ ₹${row.unitPrice.toLocaleString('en-IN')} = ₹${row.total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+        const unitLabel = isTextileDepartment(
+          row.item.department || po.department,
+          row.item.division || po.division,
+          cachedHierarchy
+        )
+          ? 'mtr'
+          : 'pcs';
+        return `${idx + 1}. *${label}*${metaSuffix} - ${formatQtyValue(row.qty)} ${unitLabel} @ ₹${row.unitPrice.toLocaleString('en-IN')} = ₹${row.total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
       }).join('\n')
     : 'No items listed';
 

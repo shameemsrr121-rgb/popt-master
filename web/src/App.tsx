@@ -140,6 +140,17 @@ export function App() {
     }
   }, []);
 
+  const handleSupplierCreated = useCallback((newSupplier: Supplier) => {
+    setSuppliers((prev) => {
+      if (prev.some((s) => Number(s.id) === Number(newSupplier.id))) {
+        return prev;
+      }
+      const next = [...prev, newSupplier].sort((a, b) => a.name.localeCompare(b.name));
+      writeAppCache(userIdRef.current, { suppliers: next });
+      return next;
+    });
+  }, []);
+
   // Fetch all initial data without blocking Dashboard skeleton on secondary tables
   const fetchData = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -507,6 +518,7 @@ export function App() {
             isCreateOpen={isCreatePOOpen}
             setIsCreateOpen={setIsCreatePOOpen}
             onPendingQueueChanged={refreshPendingQueue}
+            onSupplierCreated={handleSupplierCreated}
           />
         )}
 

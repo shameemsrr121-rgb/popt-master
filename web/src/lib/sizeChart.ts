@@ -14,18 +14,25 @@ const ALPHA_SIZE_GROUPS: readonly (readonly string[])[] = [
   ['5XL'],
 ];
 
+export const FREE_SIZE_OPTIONS = ['F'] as const;
+
 export const ALPHA_SIZE_OPTIONS = [
   'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL',
 ] as const;
 
 export const ALL_SIZE_CHART_OPTIONS = [
+  ...FREE_SIZE_OPTIONS,
   ...EVEN_NUMERIC_SIZES,
   ...ALPHA_SIZE_OPTIONS,
 ] as const;
 
-function getSizeIndex(raw: string): { scale: 'even' | 'alpha'; index: number } | null {
+function getSizeIndex(raw: string): { scale: 'free' | 'even' | 'alpha'; index: number } | null {
   const clean = raw.trim().toUpperCase();
   if (!clean) return null;
+
+  if (clean === 'F') {
+    return { scale: 'free', index: 0 };
+  }
 
   const evenIdx = (EVEN_NUMERIC_SIZES as readonly string[]).indexOf(clean);
   if (evenIdx !== -1) {
@@ -42,7 +49,7 @@ function getSizeIndex(raw: string): { scale: 'even' | 'alpha'; index: number } |
 
 /**
  * Count sizes in the range using the even numeric chart (12..54) or alpha chart (S..5XL).
- * Single size (only start, only end, or start === end) returns 1.
+ * Free size ('F') or single size (only start, only end, or start === end) returns 1.
  */
 export function calculateSizeCount(startSize?: string | null, endSize?: string | null): number {
   const s = (startSize || '').trim();

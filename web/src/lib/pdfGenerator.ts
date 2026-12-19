@@ -4,6 +4,7 @@ import { Share } from '@capacitor/share';
 import { jsPDF } from 'jspdf';
 import { PurchaseOrder, PurchaseOrderItem, Supplier, CompanyProfile } from '../types';
 import { ExpandedPoPhotoRow, expandPoItemsPerPic } from './photoList';
+import { getCachedStoreHierarchy, isTextileDepartment, formatQtyValue } from './storeHierarchy';
 
 const imageCache = new Map<string, Promise<string | null>>();
 
@@ -266,6 +267,7 @@ export function generatePurchaseOrderPDF(
   currentY += boxHeight + 5;
 
   // --- SINGLE PIC PER PAGE LAYOUT (LARGE FULL-PAGE PHOTO + DETAILS BELOW) ---
+  const cachedHierarchy = getCachedStoreHierarchy();
   const rows = expandedRowsOverride ?? expandPoItemsPerPic(po);
 
   rows.forEach((row, index) => {
@@ -395,8 +397,18 @@ export function generatePurchaseOrderPDF(
     drawField('Colour', colour || '—', x2, innerY + 4.5);
     drawField('Set', setOption || '—', x3, innerY + 4.5);
 
-    // Row 2 below pic: Qty | Cost Rate | Approx. Total
-    drawField('Quantity', `${qty} pcs`, x1, innerY + 19.5);
+    // Row 2 below pic: Qty / MTR | Cost Rate | Approx. Total
+    const rowIsTextile = isTextileDepartment(
+      item.department || po.department,
+      item.division || po.division,
+      cachedHierarchy
+    );
+    drawField(
+      rowIsTextile ? 'MTR' : 'Quantity',
+      `${formatQtyValue(qty)} ${rowIsTextile ? 'mtr' : 'pcs'}`,
+      x1,
+      innerY + 19.5
+    );
     drawField(
       'Cost Rate',
       `Rs. ${unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
@@ -465,13 +477,28 @@ export function generatePurchaseOrderPDF(
         )
       : Number(po.subtotal || po.total_amount || 0);
   const totalQty = baseItems.reduce((sum, item) => sum + (Number(item.quantity_ordered) || 0), 0);
+  const allItemsTextile =
+    baseItems.length > 0
+      ? baseItems.every((it) =>
+          isTextileDepartment(
+            it.department || po.department,
+            it.division || po.division,
+            cachedHierarchy
+          )
+        )
+      : isTextileDepartment(po.department, po.division, cachedHierarchy);
 
   let rowY = summaryY + 7;
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);
-  doc.text('Total Quantity:', summaryX + 4, rowY);
-  doc.text(`${totalQty} pcs`, summaryX + summaryBoxWidth - 4, rowY, { align: 'right' });
+  doc.text(allItemsTextile ? 'Total MTR:' : 'Total Quantity:', summaryX + 4, rowY);
+  doc.text(
+    `${formatQtyValue(totalQty)} ${allItemsTextile ? 'mtr' : 'pcs'}`,
+    summaryX + summaryBoxWidth - 4,
+    rowY,
+    { align: 'right' }
+  );
 
   rowY += 4.5;
   doc.setDrawColor(...borderColor);

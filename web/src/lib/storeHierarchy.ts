@@ -1,7 +1,54 @@
-import { StoreHierarchyItem } from '../types';
+import { InventoryItem, StoreHierarchyItem } from '../types';
 import { supabase } from './supabase';
 
 const HIERARCHY_STORAGE_KEY = 'popt_store_hierarchy';
+
+/**
+ * Returns true if the given department/division represents a Textile category
+ * (measured in MTR instead of QTY/pcs).
+ */
+export function isTextileDepartment(
+  department?: string | null,
+  division?: string | null,
+  hierarchyList?: StoreHierarchyItem[],
+  inventory?: InventoryItem[]
+): boolean {
+  const dept = (department || '').trim().toLowerCase();
+  const div = (division || '').trim().toLowerCase();
+
+  if (dept === 'textile' || dept === 'textiles' || div === 'textile' || div === 'textiles') {
+    return true;
+  }
+
+  if (dept && hierarchyList && hierarchyList.length > 0) {
+    const match = hierarchyList.find((h) => h.department.trim().toLowerCase() === dept);
+    if (match) {
+      if (match.type === 'Textile') return true;
+      if ((match.division || '').trim().toLowerCase().includes('textile')) return true;
+      return false;
+    }
+  }
+
+  if (dept && inventory && inventory.length > 0) {
+    const invMatch = inventory.find((i) => (i.department || '').trim().toLowerCase() === dept);
+    if (invMatch) {
+      if (invMatch.type === 'Textile' || invMatch.category === 'Textile') return true;
+      if ((invMatch.division || '').trim().toLowerCase().includes('textile')) return true;
+      return false;
+    }
+  }
+
+  if (dept.includes('textile') || div.includes('textile')) {
+    return true;
+  }
+
+  return false;
+}
+
+export function formatQtyValue(qty: number): string {
+  const num = Number(qty) || 0;
+  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+}
 
 /**
  * Empty default hierarchy: Users configure their own hierarchy from scratch.
@@ -173,24 +220,27 @@ export async function saveStoreHierarchyItem(item: Omit<StoreHierarchyItem, 'id'
     type: item.type === 'Textile' ? 'Textile' : 'Readymade',
   };
 
-  // Try saving to Supabase if store_hierarchy table exists
-  try {
-    const { data, error } = await supabase.from('store_hierarchy').insert({
-      division: newItem.division,
-      section: newItem.section,
-      department: newItem.department,
-      type: newItem.type,
-    }).select().single();
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
 
-    if (!error && data) {
-      newItem.id = String(data.id);
-    }
-  } catch {}
+  // Try saving to Supabase if online and store_hierarchy table exists
+  if (!isOffline) {
+    try {
+      const { data, error } = await supabase.from('store_hierarchy').insert({
+        division: newItem.division,
+        section: newItem.section,
+        department: newItem.department,
+        type: newItem.type,
+      }).select().single();
 
-  // Save to localStorage
+      if (!error && data) {
+        newItem.id = String(data.id);
+      }
+    } catch {}
+  }
+
+  // Update localStorage directly (avoids an extra Supabase round-trip)
   try {
-    const current = await getStoreHierarchy();
-    // Check if duplicate
+    const current = getCachedStoreHierarchy();
     const exists = current.some(
       c => c.division.toLowerCase() === newItem.division.toLowerCase() &&
            c.section.toLowerCase() === newItem.section.toLowerCase() &&
