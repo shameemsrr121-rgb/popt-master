@@ -88,7 +88,7 @@ export function App() {
     }
     const { data: ordersData } = await supabase
       .from('purchase_orders')
-      .select('*, items:po_items(*)')
+      .select('id, po_number, supplier_id, supplier_name, order_date_millis, expected_delivery_date_millis, payment_terms, status, subtotal, tax_amount, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, inventory_item_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, tax_percent, taxable_amount, tax_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
       .order('id', { ascending: false })
       .limit(500);
     if (ordersData) {
@@ -133,7 +133,11 @@ export function App() {
 
   const fetchInventoryOnly = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    const { data: inventoryData } = await supabase.from('inventory').select('*').order('name').limit(1000);
+    const { data: inventoryData } = await supabase
+      .from('inventory')
+      .select('id, sku, name, category, unit, unit_cost, standard_selling_price, current_stock, min_reorder_level, default_supplier_id, division, section, department, category1, category2, category3, category4, category5, category6')
+      .order('name')
+      .limit(1000);
     if (inventoryData) {
       setInventory(inventoryData);
       writeAppCache(userIdRef.current, { inventory: inventoryData });
@@ -168,7 +172,7 @@ export function App() {
 
       const ordersPromise = supabase
         .from('purchase_orders')
-        .select('*, items:po_items(*)')
+        .select('id, po_number, supplier_id, supplier_name, order_date_millis, expected_delivery_date_millis, payment_terms, status, subtotal, tax_amount, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, inventory_item_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, tax_percent, taxable_amount, tax_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
         .order('id', { ascending: false })
         .limit(500)
         .then(({ data }) => {
@@ -179,19 +183,28 @@ export function App() {
           setIsLoading(false);
         });
 
-      const suppliersPromise = supabase.from('suppliers').select('*').order('name').then(({ data }) => {
-        if (data) {
-          setSuppliers(data);
-          writeAppCache(uid, { suppliers: data });
-        }
-      });
+      const suppliersPromise = supabase
+        .from('suppliers')
+        .select('id, code, name, contact_person, phone, email, address, payment_terms, rating, category, default_margin_percent, gst_number, is_active')
+        .order('name')
+        .then(({ data }) => {
+          if (data) {
+            setSuppliers(data);
+            writeAppCache(uid, { suppliers: data });
+          }
+        });
 
-      const inventoryPromise = supabase.from('inventory').select('*').order('name').limit(1000).then(({ data }) => {
-        if (data) {
-          setInventory(data);
-          writeAppCache(uid, { inventory: data });
-        }
-      });
+      const inventoryPromise = supabase
+        .from('inventory')
+        .select('id, sku, name, category, unit, unit_cost, standard_selling_price, current_stock, min_reorder_level, default_supplier_id, division, section, department, category1, category2, category3, category4, category5, category6')
+        .order('name')
+        .limit(1000)
+        .then(({ data }) => {
+          if (data) {
+            setInventory(data);
+            writeAppCache(uid, { inventory: data });
+          }
+        });
 
       await Promise.all([
         profilePromise,

@@ -54,58 +54,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       const sanitizedPass = password.trim();
       const hashedPass = await hashPassword(sanitizedPass);
 
-      // Prefer server-side RPC so public.users password_hash is never exposed to the client
+      // Server-side RPC only: public.users.password_hash is column-locked and never exposed to clients
       const { data: rpcData, error: rpcError } = await supabase
         .rpc('verify_user_login_v2', {
           p_username: sanitizedUser,
           p_password_hash: hashedPass,
         });
 
-      if (!rpcError && Array.isArray(rpcData)) {
-        if (rpcData.length === 0) {
-          handleFailedAttempt();
-          setIsLoading(false);
-          return;
-        }
-        completeLogin(rpcData[0] as User, sanitizedUser);
+      if (rpcError) {
+        setErrorMessage('Login service unavailable. Please check your connection and try again.');
         return;
       }
 
-      // Fallback if verify_user_login RPC has not yet been deployed to Supabase
-      const { data, error } = await supabase
-        .from('users')
-        .select('id, username, full_name, role, is_admin, show_procurement, show_inventory, show_admin_panel, password_hash')
-        .eq('username', sanitizedUser)
-        .single();
-
-      if (error || !data) {
+      if (!Array.isArray(rpcData) || rpcData.length === 0) {
         handleFailedAttempt();
-        setIsLoading(false);
         return;
       }
 
-      const isHashedMatch = data.password_hash === hashedPass;
-      const isLegacyPlaintextMatch = data.password_hash === sanitizedPass;
-
-      if (!isHashedMatch && !isLegacyPlaintextMatch) {
-        handleFailedAttempt();
-        setIsLoading(false);
-        return;
-      }
-
-      // Automatically upgrade legacy plaintext password rows to SHA-256
-      if (isLegacyPlaintextMatch && !isHashedMatch) {
-        await supabase
-          .from('users')
-          .update({ password_hash: hashedPass })
-          .eq('id', data.id);
-      }
-
-      // Sanitize user object to never hold password_hash in memory
-      const safeUser = { ...data };
-      delete (safeUser as any).password_hash;
-
-      completeLogin(safeUser as User, sanitizedUser);
+      completeLogin(rpcData[0] as User, sanitizedUser);
     } catch (err: any) {
       setErrorMessage('Login failed. Please check network connectivity.');
     } finally {
