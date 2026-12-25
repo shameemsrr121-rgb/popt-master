@@ -1,24 +1,49 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Camera, X, RefreshCw, Check, AlertCircle, Image as ImageIcon } from 'lucide-react';
+import { Camera, X, RefreshCw, Check, AlertCircle, Image as ImageIcon, Plus } from 'lucide-react';
+
+export interface CapturedPhotoEntry {
+  file: File;
+  previewUrl: string;
+}
 
 interface CameraCaptureDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onPhotoCaptured: (file: File, previewUrl: string) => void;
+  onPhotosCaptured?: (photos: CapturedPhotoEntry[]) => void;
+  allowMultiple?: boolean;
   title?: string;
+}
+
+function dataUrlToFile(dataUrl: string, namePrefix = 'camera'): File {
+  const arr = dataUrl.split(',');
+  const mimeMatch = arr[0].match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const bstr = atob(arr[1]);
+  let n = bstr.length;
+  const u8arr = new Uint8Array(n);
+  while (n--) {
+    u8arr[n] = bstr.charCodeAt(n);
+  }
+  return new File([u8arr], `${namePrefix}_${Date.now()}_${Math.floor(Math.random() * 1000)}.jpg`, {
+    type: mime
+  });
 }
 
 export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
   isOpen,
   onClose,
   onPhotoCaptured,
+  onPhotosCaptured,
+  allowMultiple = false,
   title = 'Take Live Photo'
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileFallbackRef = useRef<HTMLInputElement | null>(null);
-  
-  const [stream, setStream] = useState<MediaStream | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
   const [capturedDataUrl, setCapturedDataUrl] = useState<string | null>(null);
+  const [batchPhotos, setBatchPhotos] = useState<CapturedPhotoEntry[]>([]);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [isStartingStream, setIsStartingStream] = useState(false);
@@ -43,6 +68,7 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
     if (!isOpen) {
       stopStream();
       setCapturedDataUrl(null);
+      setBatchPhotos([]);
       setCameraError(null);
       return;
     }
@@ -55,9 +81,12 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
   }, [isOpen, facingMode]);
 
   const stopStream = () => {
-    if (stream) {
-      stream.getTracks().forEach(track => track.stop());
-      setStream(null);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
     }
   };
 
@@ -82,7 +111,7 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
         audio: false
       });
 
-      setStream(mediaStream);
+      streamRef.current = mediaStream;
       if (videoRef.current) {
         videoRef.current.srcObject = mediaStream;
         videoRef.current.play().catch(e => console.error('Error playing video:', e));
@@ -92,7 +121,7 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
       // Fallback try without facingMode constraints
       try {
         const fallbackStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        setStream(fallbackStream);
+        streamRef.current = fallbackStream;
         if (videoRef.current) {
           videoRef.current.srcObject = fallbackStream;
           videoRef.current.play().catch(e => console.error('Error playing fallback video:', e));
@@ -116,12 +145,12 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
   const handleSnap = () => {
     if (!videoRef.current) return;
     const video = videoRef.current;
-    
+
     // Create canvas matching video resolution
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth || 1280;
     canvas.height = video.videoHeight || 720;
-    
+
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -142,48 +171,83 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
     startCamera(facingMode);
   };
 
-  const handleConfirmPhoto = () => {
-    if (!capturedDataUrl) return;
-
-    // Convert dataUrl to File
-    const arr = capturedDataUrl.split(',');
-    const mimeMatch = arr[0].match(/:(.*?);/);
-    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-    const bstr = atob(arr[1]);
-    let n = bstr.length;
-    const u8arr = new Uint8Array(n);
-    while (n--) {
-      u8arr[n] = bstr.charCodeAt(n);
+  const emitPhotosAndClose = (photos: CapturedPhotoEntry[]) => {
+    if (photos.length === 0) {
+      onClose();
+      return;
     }
-    const file = new File([u8arr], `camera_${Date.now()}.jpg`, { type: mime });
-    onPhotoCaptured(file, capturedDataUrl);
+    if (onPhotosCaptured) {
+      onPhotosCaptured(photos);
+    } else {
+      photos.forEach((p) => onPhotoCaptured(p.file, p.previewUrl));
+    }
+    setBatchPhotos([]);
+    setCapturedDataUrl(null);
     onClose();
+  };
+
+  const handleAddAnotherPic = () => {
+    if (!capturedDataUrl) return;
+    const file = dataUrlToFile(capturedDataUrl);
+    setBatchPhotos((prev) => [...prev, { file, previewUrl: capturedDataUrl }]);
+    setCapturedDataUrl(null);
+    startCamera(facingMode);
+  };
+
+  const handleRemoveBatchPhoto = (removeIdx: number) => {
+    setBatchPhotos((prev) => prev.filter((_, i) => i !== removeIdx));
+  };
+
+  const handleConfirmPhoto = () => {
+    if (capturedDataUrl) {
+      const currentEntry: CapturedPhotoEntry = {
+        file: dataUrlToFile(capturedDataUrl),
+        previewUrl: capturedDataUrl
+      };
+      emitPhotosAndClose([...batchPhotos, currentEntry]);
+      return;
+    }
+    if (batchPhotos.length > 0) {
+      emitPhotosAndClose(batchPhotos);
+    }
   };
 
   // Device Native Camera fallback trigger
   const handleDeviceCameraCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
       const previewUrl = URL.createObjectURL(file);
-      onPhotoCaptured(file, previewUrl);
-      onClose();
+      if (allowMultiple) {
+        emitPhotosAndClose([...batchPhotos, { file, previewUrl }]);
+      } else {
+        onPhotoCaptured(file, previewUrl);
+        onClose();
+      }
     }
   };
 
   if (!isOpen) return null;
 
+  const totalPendingCount = batchPhotos.length + (capturedDataUrl ? 1 : 0);
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-[70] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
       <div className="bg-slate-900 text-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-700 flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950/40">
-          <div className="flex items-center gap-2">
-            <Camera className="w-5 h-5 text-indigo-400" />
-            <h3 className="font-bold text-base text-slate-100">{title}</h3>
+          <div className="flex items-center gap-2 min-w-0">
+            <Camera className="w-5 h-5 text-indigo-400 shrink-0" />
+            <h3 className="font-bold text-base text-slate-100 truncate">{title}</h3>
+            {allowMultiple && totalPendingCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 text-[11px] font-bold shrink-0">
+                {totalPendingCount} {totalPendingCount === 1 ? 'pic' : 'pics'}
+              </span>
+            )}
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors"
+            className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -203,7 +267,7 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
             <div className="p-6 text-center space-y-4 max-w-sm">
               <AlertCircle className="w-12 h-12 text-amber-400 mx-auto" />
               <p className="text-sm text-slate-300 font-medium">{cameraError}</p>
-              
+
               <div className="flex flex-col gap-2">
                 <button
                   type="button"
@@ -265,6 +329,47 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
           )}
         </div>
 
+        {/* Captured batch thumbnails strip (separate pics preview) */}
+        {allowMultiple && batchPhotos.length > 0 && (
+          <div className="px-4 py-2.5 bg-slate-950/90 border-t border-slate-800 flex items-center gap-2 overflow-x-auto">
+            {batchPhotos.map((entry, idx) => (
+              <div
+                key={idx}
+                className="relative w-12 h-12 rounded-lg overflow-hidden border border-slate-700 shrink-0 bg-black"
+              >
+                <img
+                  src={entry.previewUrl}
+                  alt={`Captured ${idx + 1}`}
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute bottom-0 left-0 px-1 bg-black/70 text-[9px] font-bold text-white rounded-tr">
+                  #{idx + 1}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveBatchPhoto(idx)}
+                  aria-label={`Remove captured photo ${idx + 1}`}
+                  className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white hover:bg-rose-600 flex items-center justify-center"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </div>
+            ))}
+            {capturedDataUrl && (
+              <div className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-indigo-400 shrink-0 bg-black opacity-85">
+                <img
+                  src={capturedDataUrl}
+                  alt="Current preview"
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute bottom-0 left-0 px-1 bg-indigo-600 text-[9px] font-bold text-white rounded-tr">
+                  #{batchPhotos.length + 1}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Hidden input for device camera fallback */}
         <input
           ref={fileFallbackRef}
@@ -276,22 +381,34 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
         />
 
         {/* Bottom Shutter & Action Bar */}
-        <div className="p-4 bg-slate-950/70 border-t border-slate-800 flex items-center justify-between gap-3">
+        <div className="p-4 bg-slate-950/70 border-t border-slate-800 flex items-center justify-between gap-2">
           {capturedDataUrl ? (
-            <div className="flex items-center justify-between w-full gap-3">
+            <div className="flex items-center justify-between w-full gap-2">
               <button
                 type="button"
                 onClick={handleRetake}
-                className="flex-1 py-2.5 px-4 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold flex items-center justify-center gap-2 transition-all"
+                className="py-2.5 px-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all"
               >
                 <RefreshCw className="w-4 h-4" /> Retake
               </button>
+              {allowMultiple && (
+                <button
+                  type="button"
+                  onClick={handleAddAnotherPic}
+                  className="flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all shadow-md shadow-indigo-900/40"
+                >
+                  <Plus className="w-4 h-4" /> Add Pic
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleConfirmPhoto}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-900/40"
+                className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all shadow-md shadow-emerald-900/40"
               >
-                <Check className="w-4 h-4" /> Use Photo
+                <Check className="w-4 h-4" />
+                {allowMultiple && totalPendingCount > 1
+                  ? `Use ${totalPendingCount} Pics`
+                  : 'Use Photo'}
               </button>
             </div>
           ) : (
@@ -318,13 +435,23 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
                 <div className="w-10 h-10 rounded-full bg-indigo-600" />
               </button>
 
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200 transition-colors"
-              >
-                Cancel
-              </button>
+              {allowMultiple && batchPhotos.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleConfirmPhoto}
+                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 transition-colors"
+                >
+                  <Check className="w-3.5 h-3.5" /> Done ({batchPhotos.length})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200 transition-colors"
+                >
+                  Cancel
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -1,5 +1,6 @@
 import type { PurchaseOrder, PurchaseOrderItem } from '../types';
 import { supabase, uploadPoAttachment } from './supabase';
+import { parsePhotoList, serializePhotoList } from './photoList';
 
 export interface OfflinePurchaseOrderItemDraft {
   inventory_item_id: number | null;
@@ -281,19 +282,27 @@ async function resolveDataUriToStorageUrl(
   prefix: string
 ): Promise<string | null> {
   if (!photoUri) return null;
-  if (!photoUri.startsWith('data:image/')) return photoUri;
+  const photos = parsePhotoList(photoUri);
+  if (photos.length === 0) return null;
 
-  try {
-    const res = await fetch(photoUri);
-    const blob = await res.blob();
-    const file = new File([blob], `${prefix}_${Date.now()}.jpg`, {
-      type: blob.type || 'image/jpeg',
-    });
-    const uploaded = await uploadPoAttachment(file, prefix);
-    return uploaded || photoUri;
-  } catch {
-    return photoUri;
-  }
+  const resolved = await Promise.all(
+    photos.map(async (single, idx) => {
+      if (!single.startsWith('data:image/')) return single;
+      try {
+        const res = await fetch(single);
+        const blob = await res.blob();
+        const file = new File([blob], `${prefix}_${idx + 1}_${Date.now()}.jpg`, {
+          type: blob.type || 'image/jpeg',
+        });
+        const uploaded = await uploadPoAttachment(file, `${prefix}_${idx + 1}`);
+        return uploaded || single;
+      } catch {
+        return single;
+      }
+    })
+  );
+
+  return serializePhotoList(resolved);
 }
 
 async function fetchMaxSequenceForPrefix(prefix: string): Promise<number> {
