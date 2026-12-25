@@ -2,7 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { PurchaseOrder, Supplier, CompanyProfile } from '../types';
-import { expandPoItemsPerPic } from './photoList';
+import { parsePhotoList } from './photoList';
 import { getCachedStoreHierarchy, isTextileDepartment, formatQtyValue } from './storeHierarchy';
 
 /**
@@ -24,28 +24,37 @@ export function formatPurchaseOrderWhatsAppMessage(
     : 'N/A';
 
   const cachedHierarchy = getCachedStoreHierarchy();
-  const expandedRows = expandPoItemsPerPic(po);
-  const itemsText = expandedRows.length > 0
-    ? expandedRows.map((row, idx) => {
+  const itemsList = po.items || [];
+  const itemsText = itemsList.length > 0
+    ? itemsList.map((item, idx) => {
         const label =
-          row.item.c3_design?.trim() ||
-          row.item.item_name?.trim() ||
-          row.item.department?.trim() ||
+          item.c3_design?.trim() ||
+          item.item_name?.trim() ||
+          item.department?.trim() ||
           `Item #${idx + 1}`;
+        const photos = parsePhotoList(
+          item.photo_uri || (itemsList.length === 1 ? po.photo_uri : null)
+        );
+        const qty = Number(item.quantity_ordered) || 0;
+        const unitPrice = Number(item.unit_price) || 0;
+        const total = qty * unitPrice;
+        const colour = (item.c4_colour || '').trim();
+        const setOption = (item.c1_brand || '').trim();
         const meta = [
-          row.item.c2_size ? `Size: ${row.item.c2_size}` : '',
-          row.colour ? `Colour: ${row.colour}` : '',
-          row.setOption ? `Set: ${row.setOption}` : ''
+          item.c2_size ? `Size: ${item.c2_size}` : '',
+          colour ? `Colour: ${colour}` : '',
+          setOption ? `Set: ${setOption}` : '',
+          photos.length > 1 ? `${photos.length} pics` : ''
         ].filter(Boolean).join(', ');
         const metaSuffix = meta ? ` (${meta})` : '';
         const unitLabel = isTextileDepartment(
-          row.item.department || po.department,
-          row.item.division || po.division,
+          item.department || po.department,
+          item.division || po.division,
           cachedHierarchy
         )
           ? 'mtr'
           : 'pcs';
-        return `${idx + 1}. *${label}*${metaSuffix} - ${formatQtyValue(row.qty)} ${unitLabel} @ ₹${row.unitPrice.toLocaleString('en-IN')} = ₹${row.total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+        return `${idx + 1}. *${label}*${metaSuffix} - ${formatQtyValue(qty)} ${unitLabel} @ ₹${unitPrice.toLocaleString('en-IN')} = ₹${total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
       }).join('\n')
     : 'No items listed';
 

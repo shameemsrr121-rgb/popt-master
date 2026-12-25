@@ -3,7 +3,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { jsPDF } from 'jspdf';
 import { PurchaseOrder, PurchaseOrderItem, Supplier, CompanyProfile } from '../types';
-import { ExpandedPoPhotoRow, expandPoItemsPerPic } from './photoList';
+import { parsePhotoList } from './photoList';
 import { getCachedStoreHierarchy, isTextileDepartment, formatQtyValue } from './storeHierarchy';
 
 const imageCache = new Map<string, Promise<string | null>>();
@@ -98,12 +98,88 @@ function getDesignLabel(item: PurchaseOrderItem): string {
   return item.c3_design?.trim() || (!isLegacyPlaceholder ? rawName : '—');
 }
 
+function drawImageFitInRect(
+  doc: jsPDF,
+  imgData: string,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number
+): void {
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(rx, ry, rw, rh, 1.5, 1.5, 'F');
+  try {
+    const props = doc.getImageProperties(imgData);
+    const ratio = props.width && props.height ? props.width / props.height : 1;
+    const maxW = Math.max(1, rw - 2);
+    const maxH = Math.max(1, rh - 2);
+    let drawW = maxH * ratio;
+    let drawH = maxH;
+    if (drawW > maxW) {
+      drawW = maxW;
+      drawH = drawW / ratio;
+    }
+    const imgX = rx + (rw - drawW) / 2;
+    const imgY = ry + (rh - drawH) / 2;
+    doc.addImage(imgData, 'JPEG', imgX, imgY, drawW, drawH);
+  } catch {
+    // Ignore broken image draw
+  }
+}
+
+function drawPhotoCollageInBox(
+  doc: jsPDF,
+  imgs: string[],
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number
+): void {
+  const gap = 2.5;
+  const count = imgs.length;
+
+  if (count === 1) {
+    drawImageFitInRect(doc, imgs[0], boxX, boxY, boxW, boxH);
+    return;
+  }
+
+  if (count === 2) {
+    const cellW = (boxW - gap) / 2;
+    drawImageFitInRect(doc, imgs[0], boxX, boxY, cellW, boxH);
+    drawImageFitInRect(doc, imgs[1], boxX + cellW + gap, boxY, cellW, boxH);
+    return;
+  }
+
+  if (count === 3) {
+    // Exact WhatsApp 3-photo collage: 1 tall photo on left + 2 stacked photos on right
+    const cellW = (boxW - gap) / 2;
+    const rightCellH = (boxH - gap) / 2;
+    drawImageFitInRect(doc, imgs[0], boxX, boxY, cellW, boxH);
+    drawImageFitInRect(doc, imgs[1], boxX + cellW + gap, boxY, cellW, rightCellH);
+    drawImageFitInRect(doc, imgs[2], boxX + cellW + gap, boxY + rightCellH + gap, cellW, rightCellH);
+    return;
+  }
+
+  // 4+ photos: clean balanced grid (2 cols for 4..6, 3 cols for 7+)
+  const cols = count <= 6 ? 2 : 3;
+  const rows = Math.ceil(count / cols);
+  const cellW = (boxW - gap * (cols - 1)) / cols;
+  const cellH = (boxH - gap * (rows - 1)) / rows;
+
+  imgs.forEach((imgData, idx) => {
+    const r = Math.floor(idx / cols);
+    const c = idx % cols;
+    const cx = boxX + c * (cellW + gap);
+    const cy = boxY + r * (cellH + gap);
+    drawImageFitInRect(doc, imgData, cx, cy, cellW, cellH);
+  });
+}
+
 export function generatePurchaseOrderPDF(
   po: PurchaseOrder,
   supplier?: Supplier,
   company?: CompanyProfile | null,
-  itemImages?: (string | null)[],
-  expandedRowsOverride?: ExpandedPoPhotoRow[]
+  itemPhotoGroups?: string[][]
 ): jsPDF {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -266,15 +342,19 @@ export function generatePurchaseOrderPDF(
 
   currentY += boxHeight + 5;
 
-  // --- SINGLE PIC PER PAGE LAYOUT (LARGE FULL-PAGE PHOTO + DETAILS BELOW) ---
+  // --- ONE CARD PER PRODUCT: WHATSAPP-STYLE GROUPED PHOTO COLLAGE + FULL DETAILS BELOW (NO SPLIT QTY) ---
   const cachedHierarchy = getCachedStoreHierarchy();
-  const rows = expandedRowsOverride ?? expandPoItemsPerPic(po);
+  const baseItemsList = po.items || [];
 
-  rows.forEach((row, index) => {
-    const { item, colour, setOption, qty, unitPrice, total } = row;
-    const itemImg = itemImages ? itemImages[index] : null;
-    const hasImg = !!itemImg;
-    const isLastRow = index === rows.length - 1;
+  baseItemsList.forEach((item, index) => {
+    const qty = Number(item.quantity_ordered) || 0;
+    const unitPrice = Number(item.unit_price) || 0;
+    const total = qty * unitPrice;
+    const colour = (item.c4_colour || '').trim();
+    const setOption = (item.c1_brand || '').trim();
+    const imgs = (itemPhotoGroups && itemPhotoGroups[index]) || [];
+    const hasImg = imgs.length > 0;
+    const isLastRow = index === baseItemsList.length - 1;
 
     if (index > 0) {
       doc.addPage();
@@ -291,7 +371,7 @@ export function generatePurchaseOrderPDF(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(...accentColor);
-      doc.text(`Item ${index + 1} of ${rows.length}`, pageWidth - margin, 11, { align: 'right' });
+      doc.text(`Item ${index + 1} of ${baseItemsList.length}`, pageWidth - margin, 11, { align: 'right' });
 
       doc.setDrawColor(...borderColor);
       doc.setLineWidth(0.35);
@@ -312,6 +392,7 @@ export function generatePurchaseOrderPDF(
       item.department && item.department.toLowerCase() !== 'general' ? item.department : '',
       item.division || ''
     ].filter(Boolean).join(' • ');
+    const photoTag = imgs.length > 1 ? `  [${imgs.length} photos]` : '';
 
     // Card outer container
     doc.setFillColor(255, 255, 255);
@@ -327,7 +408,7 @@ export function generatePurchaseOrderPDF(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(...primaryColor);
-    const titleLeft = `#${index + 1}  ${designLabel}${deptDiv ? `  (${deptDiv})` : ''}`;
+    const titleLeft = `#${index + 1}  ${designLabel}${deptDiv ? `  (${deptDiv})` : ''}${photoTag}`;
     doc.text(titleLeft, margin + 4, currentY + 6.8);
 
     doc.setTextColor(...accentColor);
@@ -340,36 +421,16 @@ export function generatePurchaseOrderPDF(
 
     let innerY = currentY + headerH + 2;
 
-    // Large centered single-page photo
-    if (hasImg && itemImg) {
+    // WhatsApp-style grouped photos collage
+    if (hasImg) {
       const boxW = contentWidth - 10;
       const boxH = photoAreaH - 3;
       const boxX = margin + 5;
-
-      doc.setFillColor(248, 250, 252);
-      doc.roundedRect(boxX, innerY, boxW, boxH, 2, 2, 'F');
-
-      try {
-        const props = doc.getImageProperties(itemImg);
-        const ratio = props.width && props.height ? props.width / props.height : 1;
-        const maxW = boxW - 4;
-        const maxH = boxH - 4;
-        let drawW = maxH * ratio;
-        let drawH = maxH;
-        if (drawW > maxW) {
-          drawW = maxW;
-          drawH = drawW / ratio;
-        }
-        const imgX = boxX + (boxW - drawW) / 2;
-        const imgY = innerY + (boxH - drawH) / 2;
-        doc.addImage(itemImg, 'JPEG', imgX, imgY, drawW, drawH);
-      } catch {
-        // Ignore broken image draw
-      }
+      drawPhotoCollageInBox(doc, imgs, boxX, innerY, boxW, boxH);
       innerY += photoAreaH;
     }
 
-    // Details directly BELOW the pic (large crisp mobile-readable grid with line wrapping)
+    // Details directly BELOW the grouped pics (large crisp mobile-readable grid with line wrapping)
     const colW = (contentWidth - 8) / 3;
     const x1 = margin + 4;
     const x2 = margin + 4 + colW;
@@ -392,12 +453,12 @@ export function generatePurchaseOrderPDF(
       doc.text(wrapped.slice(0, 2), x, y + 4.8);
     };
 
-    // Row 1 below pic: Size | Colour | Set
+    // Row 1 below pics: Size | Colour | Set
     drawField('Size', item.c2_size || '—', x1, innerY + 4.5);
     drawField('Colour', colour || '—', x2, innerY + 4.5);
     drawField('Set', setOption || '—', x3, innerY + 4.5);
 
-    // Row 2 below pic: Qty / MTR | Cost Rate | Approx. Total
+    // Row 2 below pics: Qty / MTR | Rate | Approx. Total
     const rowIsTextile = isTextileDepartment(
       item.department || po.department,
       item.division || po.division,
@@ -410,7 +471,7 @@ export function generatePurchaseOrderPDF(
       innerY + 19.5
     );
     drawField(
-      'Cost Rate',
+      'Rate',
       `Rs. ${unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       x2,
       innerY + 19.5
@@ -426,7 +487,7 @@ export function generatePurchaseOrderPDF(
     currentY += cardHeight + 4;
   });
 
-  if (rows.length === 0) {
+  if (baseItemsList.length === 0) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(100, 116, 139);
@@ -561,17 +622,26 @@ export function generatePurchaseOrderPDF(
   return doc;
 }
 
+async function loadItemPhotoGroups(po: PurchaseOrder): Promise<string[][]> {
+  const items = po.items || [];
+  return Promise.all(
+    items.map(async (item) => {
+      const urls = parsePhotoList(
+        item.photo_uri || (items.length === 1 ? po.photo_uri : null)
+      );
+      const loaded = await Promise.all(urls.map((u) => loadImageAsBase64(u)));
+      return loaded.filter((img): img is string => !!img);
+    })
+  );
+}
+
 export async function downloadPurchaseOrderPDF(
   po: PurchaseOrder,
   supplier?: Supplier,
   company?: CompanyProfile | null
 ): Promise<void> {
-  const rows = expandPoItemsPerPic(po);
-  const resolvedImages = await Promise.all(
-    rows.map((r) => loadImageAsBase64(r.photoUrl))
-  );
-
-  const doc = generatePurchaseOrderPDF(po, supplier, company, resolvedImages, rows);
+  const itemPhotoGroups = await loadItemPhotoGroups(po);
+  const doc = generatePurchaseOrderPDF(po, supplier, company, itemPhotoGroups);
   const safePoNumber = (po.po_number || 'purchase_order').replace(/[^a-zA-Z0-9._-]/g, '_');
   const filename = `${safePoNumber}.pdf`;
 
@@ -606,11 +676,7 @@ export async function getPurchaseOrderPDFBlob(
   supplier?: Supplier,
   company?: CompanyProfile | null
 ): Promise<Blob> {
-  const rows = expandPoItemsPerPic(po);
-  const resolvedImages = await Promise.all(
-    rows.map((r) => loadImageAsBase64(r.photoUrl))
-  );
-
-  const doc = generatePurchaseOrderPDF(po, supplier, company, resolvedImages, rows);
+  const itemPhotoGroups = await loadItemPhotoGroups(po);
+  const doc = generatePurchaseOrderPDF(po, supplier, company, itemPhotoGroups);
   return doc.output('blob');
 }

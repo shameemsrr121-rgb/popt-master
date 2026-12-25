@@ -30,7 +30,7 @@ import { supabase, uploadPoAttachment, fileToOptimizedDataUrl, deletePoAttachmen
 import { sharePurchaseOrderOnWhatsApp } from '../lib/whatsappShare';
 import { getStoreHierarchy, getCachedStoreHierarchy, saveStoreHierarchyItem, isTextileDepartment, formatQtyValue } from '../lib/storeHierarchy';
 import { ALL_SIZE_CHART_OPTIONS, calculateSizeCount, computeAutoQuantity, parseSizeRange, formatSizeRange } from '../lib/sizeChart';
-import { expandPoItemsPerPic, parsePhotoList, serializePhotoList } from '../lib/photoList';
+import { parsePhotoList, serializePhotoList } from '../lib/photoList';
 import { CameraCaptureDialog, type CapturedPhotoEntry } from './CameraCaptureDialog';
 import { SearchableSupplierSelect, SearchableDepartmentInput } from './SearchableDropdowns';
 import {
@@ -2027,7 +2027,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           </div>
                         </div>
 
-                        {/* 4. Design, Qty, Cost Rate */}
+                        {/* 4. Design, Qty, Rate */}
                         <div className="space-y-2.5">
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Design</label>
@@ -2073,7 +2073,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             </div>
 
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Cost Rate (₹)</label>
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Rate (₹)</label>
                               <input
                                 type="number"
                                 inputMode="decimal"
@@ -2092,7 +2092,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   })}
                 </div>
 
-                {/* Desktop & Optional Mobile Table Layout: Start & End Size -> Pic (Snap) -> Colour -> Set -> Design -> Qty -> Cost Rate */}
+                {/* Desktop & Optional Mobile Table Layout: Start & End Size -> Pic (Snap) -> Colour -> Set -> Design -> Qty -> Rate */}
                 <div className={mobileTableMode ? 'block overflow-x-auto border border-slate-200 rounded-2xl' : 'hidden md:block overflow-x-auto border border-slate-200 rounded-2xl'}>
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
@@ -2103,7 +2103,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         <th className="p-3 w-24 min-w-[90px]">Set</th>
                         <th className="p-3 min-w-[120px]">Design</th>
                         <th className="p-3 w-20 min-w-[72px]">{isPoTextile ? 'MTR *' : 'Qty *'}</th>
-                        <th className="p-3 w-28 min-w-[100px]">Cost Rate (₹)</th>
+                        <th className="p-3 w-28 min-w-[100px]">Rate (₹)</th>
                         <th className="p-3 w-10"></th>
                       </tr>
                     </thead>
@@ -2317,7 +2317,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               })()}
                             </td>
 
-                            {/* 7. Cost Rate / Amount */}
+                            {/* 7. Rate / Amount */}
                             <td className="p-2">
                               <input
                                 type="number"
@@ -2553,12 +2553,20 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </div>
               )}
 
-              {/* Separate row per pic with large photo and details below (Mobile & Print friendly) */}
+              {/* One card per product with WhatsApp-style grouped photo collage and full details below (no split qty) */}
               <div className="space-y-3">
                 {selectedPOForView.items && selectedPOForView.items.length > 0 ? (() => {
-                  const expandedRows = expandPoItemsPerPic(selectedPOForView);
+                  const viewItemsList = selectedPOForView.items || [];
 
-                  return expandedRows.map(({ item, photoUrl, colour, setOption, qty, unitPrice, total }, rowIdx) => {
+                  return viewItemsList.map((item, rowIdx) => {
+                    const photos = parsePhotoList(
+                      item.photo_uri || (viewItemsList.length === 1 ? selectedPOForView.photo_uri : null)
+                    );
+                    const qty = Number(item.quantity_ordered) || 0;
+                    const unitPrice = Number(item.unit_price) || 0;
+                    const total = qty * unitPrice;
+                    const colour = (item.c4_colour || '').trim();
+                    const setOption = (item.c1_brand || '').trim();
                     const rowIsTextile = isTextileDepartment(
                       item.department || selectedPOForView.department,
                       item.division || selectedPOForView.division,
@@ -2593,31 +2601,95 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                 {item.division ? `(${item.division})` : ''}
                               </span>
                             )}
+                            {photos.length > 1 && (
+                              <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
+                                {photos.length} photos
+                              </span>
+                            )}
                           </div>
                           <span className="text-sm font-extrabold text-slate-900 shrink-0">
                             ₹{total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
                         </div>
 
-                        {/* Large Photo */}
-                        {photoUrl ? (
-                          <div className="flex justify-center bg-slate-50 rounded-xl p-2 border border-slate-100">
-                            <img
-                              src={photoUrl}
-                              alt={`${designLabel} ${rowIdx + 1}`}
-                              loading="lazy"
-                              decoding="async"
-                              onClick={() => setViewingImageModalUrl({ url: photoUrl, title: designLabel })}
-                              className="w-44 h-44 sm:w-56 sm:h-56 object-contain rounded-xl cursor-pointer hover:opacity-95"
-                            />
-                          </div>
-                        ) : (
+                        {/* WhatsApp-style grouped photos */}
+                        {photos.length === 0 ? (
                           <div className="flex justify-center bg-slate-50 rounded-xl p-4 border border-dashed border-slate-200 text-slate-300">
                             <ImageIcon className="w-8 h-8" />
                           </div>
+                        ) : photos.length === 1 ? (
+                          <div className="flex justify-center bg-slate-50 rounded-xl p-2 border border-slate-100">
+                            <img
+                              src={photos[0]}
+                              alt={`${designLabel} 1`}
+                              loading="lazy"
+                              decoding="async"
+                              onClick={() => setViewingImageModalUrl({ url: photos[0], title: designLabel })}
+                              className="w-48 h-48 sm:w-64 sm:h-64 object-contain rounded-xl cursor-pointer hover:opacity-95"
+                            />
+                          </div>
+                        ) : photos.length === 2 ? (
+                          <div className="grid grid-cols-2 gap-1.5 rounded-xl overflow-hidden bg-slate-100 p-1">
+                            {photos.map((photoUrl, pIdx) => (
+                              <img
+                                key={pIdx}
+                                src={photoUrl}
+                                alt={`${designLabel} ${pIdx + 1}`}
+                                loading="lazy"
+                                decoding="async"
+                                onClick={() => setViewingImageModalUrl({ url: photoUrl, title: `${designLabel} (${pIdx + 1}/${photos.length})` })}
+                                className="w-full h-44 sm:h-56 object-cover rounded-lg cursor-pointer hover:opacity-95 bg-white"
+                              />
+                            ))}
+                          </div>
+                        ) : photos.length === 3 ? (
+                          <div className="grid grid-cols-2 grid-rows-2 gap-1.5 h-64 sm:h-80 rounded-xl overflow-hidden bg-slate-100 p-1">
+                            <img
+                              src={photos[0]}
+                              alt={`${designLabel} 1`}
+                              loading="lazy"
+                              decoding="async"
+                              onClick={() => setViewingImageModalUrl({ url: photos[0], title: `${designLabel} (1/3)` })}
+                              className="w-full h-full row-span-2 object-cover rounded-lg cursor-pointer hover:opacity-95 bg-white"
+                            />
+                            <img
+                              src={photos[1]}
+                              alt={`${designLabel} 2`}
+                              loading="lazy"
+                              decoding="async"
+                              onClick={() => setViewingImageModalUrl({ url: photos[1], title: `${designLabel} (2/3)` })}
+                              className="w-full h-full object-cover rounded-lg cursor-pointer hover:opacity-95 bg-white"
+                            />
+                            <img
+                              src={photos[2]}
+                              alt={`${designLabel} 3`}
+                              loading="lazy"
+                              decoding="async"
+                              onClick={() => setViewingImageModalUrl({ url: photos[2], title: `${designLabel} (3/3)` })}
+                              className="w-full h-full object-cover rounded-lg cursor-pointer hover:opacity-95 bg-white"
+                            />
+                          </div>
+                        ) : (
+                          <div
+                            className={`grid gap-1.5 rounded-xl overflow-hidden bg-slate-100 p-1 ${
+                              photos.length === 4 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'
+                            }`}
+                          >
+                            {photos.map((photoUrl, pIdx) => (
+                              <img
+                                key={pIdx}
+                                src={photoUrl}
+                                alt={`${designLabel} ${pIdx + 1}`}
+                                loading="lazy"
+                                decoding="async"
+                                onClick={() => setViewingImageModalUrl({ url: photoUrl, title: `${designLabel} (${pIdx + 1}/${photos.length})` })}
+                                className="w-full h-36 sm:h-44 object-cover rounded-lg cursor-pointer hover:opacity-95 bg-white"
+                              />
+                            ))}
+                          </div>
                         )}
 
-                        {/* Details directly below the pic */}
+                        {/* Details directly below the grouped pics (full unsplit qty) */}
                         <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
                           <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
                             <div className="text-[10px] uppercase font-bold text-slate-400">Size</div>
@@ -2640,7 +2712,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             </div>
                           </div>
                           <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
-                            <div className="text-[10px] uppercase font-bold text-slate-400">Cost Rate</div>
+                            <div className="text-[10px] uppercase font-bold text-slate-400">Rate</div>
                             <div className="font-bold text-slate-800">₹{unitPrice.toFixed(2)}</div>
                           </div>
                           <div className="bg-indigo-50/70 rounded-lg px-2.5 py-1.5 border border-indigo-100">
@@ -3043,7 +3115,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Cost Rate (₹)
+                      Rate (₹)
                     </label>
                     <input
                       type="number"
