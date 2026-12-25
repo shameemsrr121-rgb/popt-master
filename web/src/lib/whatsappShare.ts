@@ -4,6 +4,7 @@ import { Share } from '@capacitor/share';
 import { PurchaseOrder, Supplier, CompanyProfile } from '../types';
 import { parsePhotoList } from './photoList';
 import { getCachedStoreHierarchy, isTextileDepartment, formatQtyValue } from './storeHierarchy';
+import { HEAD_OFFICE_FULL_LOCATION } from './headOffice';
 
 /**
  * Format clean, human-readable WhatsApp message text with order details.
@@ -67,7 +68,7 @@ export function formatPurchaseOrderWhatsAppMessage(
     `*PURCHASE ORDER: ${po.po_number || 'PO-NEW'}*`,
     `*Supplier:* ${supplierName}`,
     `*Date:* ${orderDate}`,
-    `*Delivery Location:* ${po.location || 'Central Warehouse'}`,
+    `*Delivery Location:* ${HEAD_OFFICE_FULL_LOCATION}`,
     '----------------------------------',
     '*Ordered Items:*',
     itemsText,

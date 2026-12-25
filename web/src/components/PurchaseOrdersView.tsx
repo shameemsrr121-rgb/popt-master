@@ -19,8 +19,6 @@ import {
   Download,
   Share2,
   MessageCircle,
-  CheckSquare,
-  Square,
   Sparkles,
   Layers,
   RefreshCw
@@ -31,6 +29,7 @@ import { sharePurchaseOrderOnWhatsApp } from '../lib/whatsappShare';
 import { getStoreHierarchy, getCachedStoreHierarchy, saveStoreHierarchyItem, isTextileDepartment, formatQtyValue } from '../lib/storeHierarchy';
 import { ALL_SIZE_CHART_OPTIONS, calculateSizeCount, computeAutoQuantity, parseSizeRange, formatSizeRange } from '../lib/sizeChart';
 import { parsePhotoList, serializePhotoList } from '../lib/photoList';
+import { HEAD_OFFICE_NAME, HEAD_OFFICE_ADDRESS, HEAD_OFFICE_FULL_LOCATION } from '../lib/headOffice';
 import { CameraCaptureDialog, type CapturedPhotoEntry } from './CameraCaptureDialog';
 import { SearchableSupplierSelect, SearchableDepartmentInput } from './SearchableDropdowns';
 import {
@@ -43,7 +42,8 @@ import { APP_VERSION } from '../lib/appVersion';
 interface PurchaseOrdersViewProps {
   orders: PurchaseOrder[];
   suppliers: Supplier[];
-  locations: Location[];
+  // Unused props kept optional for compatibility
+  locations?: Location[];
   inventory: InventoryItem[];
   companyProfile: CompanyProfile | null;
   currentUser: User | null;
@@ -60,7 +60,7 @@ interface PurchaseOrdersViewProps {
 export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   orders,
   suppliers,
-  locations,
+  locations: _locations,
   inventory,
   companyProfile,
   currentUser,
@@ -139,25 +139,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     [hierarchyList]
   );
   
-  const branchLocations = useMemo(
-    () =>
-      locations.filter(
-        (l) => l.type !== 'Warehouse' && !l.name.toLowerCase().includes('warehouse')
-      ),
-    [locations]
-  );
-
-  const warehouseLocation = useMemo(
-    () =>
-      locations.find(
-        (l) => l.type === 'Warehouse' || l.name.toLowerCase().includes('warehouse')
-      )?.name || 'Central Warehouse',
-    [locations]
-  );
-
-  // Multi-branch selection (stocks for branches only; warehouse is for delivery)
-  const [selectedBranches, setSelectedBranches] = useState<string[]>([]);
-
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRefreshingSuppliers, setIsRefreshingSuppliers] = useState(false);
@@ -339,13 +320,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     }
   }, [isCreateOpen]);
 
-  // Keep selected branches clean of warehouse entries (branches are optional)
-  useEffect(() => {
-    if (selectedBranches.some((b) => b.toLowerCase().includes('warehouse'))) {
-      setSelectedBranches((prev) => prev.filter((b) => !b.toLowerCase().includes('warehouse')));
-    }
-  }, [branchLocations, selectedBranches]);
-
   // Handle department change & auto-populate division, section, tax type
   const handleDepartmentChange = (deptName: string) => {
     setSelectedDepartment(deptName);
@@ -409,20 +383,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     }
   };
 
-  const toggleBranchSelection = (branchName: string) => {
-    const newBranches = selectedBranches.includes(branchName)
-      ? selectedBranches.filter(b => b !== branchName)
-      : [...selectedBranches, branchName];
-    setSelectedBranches(newBranches);
-
-    // Sync to line items that haven't been manually diverged
-    const newLocStr = newBranches.join(', ');
-    setLineItems(prev => prev.map(item => ({
-      ...item,
-      location: item.location ? item.location : newLocStr
-    })));
-  };
-
   const handleItemDepartmentChange = (index: number, deptName: string) => {
     const trimmedDept = deptName.trim().toLowerCase();
     const match = hierarchyList.find(h => h.department.trim().toLowerCase() === trimmedDept);
@@ -435,23 +395,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       division: div,
       section: sec
     });
-  };
-
-  const toggleItemBranch = (index: number, branchName: string) => {
-    const item = lineItems[index];
-    if (!item) return;
-    const currentLocs = (item.location || '').split(', ').map(s => s.trim()).filter(Boolean);
-    const nextLocs = currentLocs.includes(branchName)
-      ? currentLocs.filter(b => b !== branchName)
-      : [...currentLocs, branchName];
-    updateLineItem(index, { location: nextLocs.join(', ') });
-  };
-
-  const selectAllBranches = () => {
-    const allNames = branchLocations.map(l => l.name);
-    if (allNames.length > 0) {
-      setSelectedBranches(allNames);
-    }
   };
 
   // Line item camera & photo upload state
@@ -542,7 +485,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       taxable_amount: 0,
       tax_amount: 0,
       total_price: 0,
-      location: '',
+      location: HEAD_OFFICE_FULL_LOCATION,
       division: 'Readymade',
       section: 'Main Store',
       department: '',
@@ -572,7 +515,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     const defaultDept = selectedDepartment || '';
     const defaultDiv = autoDivision || 'Readymade';
     const defaultSec = autoSection || 'Main Store';
-    const defaultLoc = selectedBranches.join(', ');
+    const defaultLoc = HEAD_OFFICE_FULL_LOCATION;
 
     setLineItemsSynced((prev) => [
       ...prev,
@@ -695,7 +638,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       taxable_amount: baseQty * rateVal,
       tax_amount: 0,
       total_price: baseQty * rateVal,
-      location: updatedSource?.location || selectedBranches.join(', '),
+      location: updatedSource?.location || HEAD_OFFICE_FULL_LOCATION,
       department: updatedSource?.department || selectedDepartment || '',
       division: updatedSource?.division || autoDivision || 'Readymade',
       section: updatedSource?.section || autoSection || 'Main Store',
@@ -935,8 +878,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       const expectedDeliveryMillis = orderDateMillis;
       const subtotal = calculateSubtotal(activeItems);
       const grandTotal = subtotal;
-      const cleanBranches = selectedBranches.filter(b => !b.toLowerCase().includes('warehouse'));
-      const finalBranches = cleanBranches.join(', ');
+      const finalLocation = HEAD_OFFICE_FULL_LOCATION;
 
       const draft: OfflinePurchaseOrderDraft = {
         userId: currentUser?.id,
@@ -947,7 +889,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         subtotal,
         total_amount: grandTotal,
         notes,
-        location: finalBranches,
+        location: finalLocation,
         department: selectedDepartment.trim(),
         division: autoDivision || 'Readymade',
         section: autoSection || 'Main Store',
@@ -960,7 +902,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           unit_price: item.unit_price,
           taxable_amount: item.taxable_amount,
           photo_uri: item.photo_uri || null,
-          location: item.location || finalBranches,
+          location: finalLocation,
           division: item.division || autoDivision || 'Readymade',
           section: item.section || autoSection || 'Main Store',
           department: item.department?.trim() || selectedDepartment.trim(),
@@ -993,7 +935,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           taxable_amount: 0,
           tax_amount: 0,
           total_price: 0,
-          location: finalBranches,
+          location: finalLocation,
           division: autoDivision || 'Readymade',
           section: autoSection || 'Main Store',
           department: selectedDepartment.trim(),
@@ -1172,7 +1114,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 onClick={() => setStatusFilter(status)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                   statusFilter === status
-                    ? 'bg-slate-900 text-white shadow-sm'
+                    ? 'bg-indigo-600 text-white shadow-sm'
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200/80'
                 }`}
               >
@@ -1722,59 +1664,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                 </div>
 
-                {/* Step 3: Multi-Branch Selection (Optional) */}
-                <div className="pt-2 border-t border-slate-200/60">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                    <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">3</span>
-                      Stock Branches <span className="text-[11px] font-normal text-slate-400">(Optional)</span>
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={selectAllBranches}
-                        className="text-[11px] text-indigo-600 font-semibold hover:underline"
-                      >
-                        Select All
-                      </button>
-                      <span className="text-slate-300">|</span>
-                      <span className="text-[11px] text-slate-500 font-medium">
-                        {selectedBranches.length} branch(es) chosen
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Multi-Branch Checkboxes / Selection Pills */}
-                  <div className="flex flex-wrap gap-2">
-                    {branchLocations.map(loc => {
-                      const isSelected = selectedBranches.includes(loc.name);
-                      return (
-                        <button
-                          type="button"
-                          key={loc.id}
-                          onClick={() => toggleBranchSelection(loc.name)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
-                            isSelected
-                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                          }`}
-                        >
-                          {isSelected ? (
-                            <CheckSquare className="w-3.5 h-3.5 text-white" />
-                          ) : (
-                            <Square className="w-3.5 h-3.5 text-slate-400" />
-                          )}
-                          <span>{loc.name}</span>
-                        </button>
-                      );
-                    })}
-                    {branchLocations.length === 0 && (
-                      <span className="text-xs text-slate-400">No branches configured</span>
-                    )}
-                  </div>
-                  <div className="mt-2 text-[11px] text-slate-500 font-medium">
-                    🚚 Delivery Warehouse: <span className="font-bold text-slate-700">{warehouseLocation}</span>
-                  </div>
+                {/* Compact Delivery Location Banner (branches removed in v3.0) */}
+                <div className="pt-2 border-t border-slate-200/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span className="font-semibold text-slate-700">
+                    Delivery: <span className="text-indigo-400 font-bold">{HEAD_OFFICE_NAME}</span> — {HEAD_OFFICE_ADDRESS}
+                  </span>
                 </div>
               </div>
 
@@ -1787,7 +1681,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </datalist>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                    <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">4</span>
+                    <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">3</span>
                     PO Product Line Items ({lineItems.length})
                   </h3>
                   <div className="flex items-center gap-2 shrink-0">
@@ -2469,7 +2363,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </button>
                 <button
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shadow-sm transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-600 text-white text-xs font-semibold shadow-sm transition-colors"
                 >
                   <Printer className="w-3.5 h-3.5" /> Print
                 </button>
@@ -2520,20 +2414,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   )}
                 </div>
                 <div>
-                  <div className="font-bold text-slate-400 uppercase tracking-wider mb-1">Delivery Warehouse &amp; Stock Branches:</div>
-                  <div className="text-xs font-semibold text-slate-700 mb-1">🚚 Delivery: {warehouseLocation}</div>
-                  <div className="flex flex-wrap gap-1 mt-1">
-                    {selectedPOForView.location
-                      .split(',')
-                      .map((b) => b.trim())
-                      .filter((b) => b && !b.toLowerCase().includes('warehouse'))
-                      .map((branch, bi) => (
-                        <span key={bi} className="inline-block px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-semibold text-slate-700">
-                          📍 {branch}
-                        </span>
-                      ))}
-                  </div>
-                  <div className="text-slate-600 mt-1.5">Created By: {selectedPOForView.created_by}</div>
+                  <div className="font-bold text-slate-400 uppercase tracking-wider mb-1">Delivery Location:</div>
+                  <div className="text-sm font-bold text-slate-900">{HEAD_OFFICE_NAME}</div>
+                  <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">{HEAD_OFFICE_ADDRESS}</div>
+                  <div className="text-slate-500 mt-1.5">Created By: {selectedPOForView.created_by}</div>
                 </div>
               </div>
 

@@ -5,6 +5,7 @@ import { jsPDF } from 'jspdf';
 import { PurchaseOrder, PurchaseOrderItem, Supplier, CompanyProfile } from '../types';
 import { parsePhotoList } from './photoList';
 import { getCachedStoreHierarchy, isTextileDepartment, formatQtyValue } from './storeHierarchy';
+import { HEAD_OFFICE_NAME, HEAD_OFFICE_ADDRESS } from './headOffice';
 
 const imageCache = new Map<string, Promise<string | null>>();
 
@@ -281,7 +282,7 @@ export function generatePurchaseOrderPDF(
 
   // --- VENDOR & DELIVERY BOXES ---
   currentY += 4;
-  const boxHeight = 27;
+  const boxHeight = 31;
   const boxWidth = (contentWidth - 6) / 2;
 
   doc.setFillColor(...lightBg);
@@ -326,19 +327,25 @@ export function generatePurchaseOrderPDF(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...accentColor);
-  doc.text('DELIVERY & BRANCHES', shipBoxX + 4, currentY + 5);
+  doc.text('DELIVERY LOCATION', shipBoxX + 4, currentY + 5);
 
   doc.setFontSize(9.5);
   doc.setTextColor(...primaryColor);
-  doc.text(po.location || 'Central Warehouse', shipBoxX + 4, currentY + 10);
+  doc.text(HEAD_OFFICE_NAME, shipBoxX + 4, currentY + 10);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(7.5);
+  doc.setTextColor(71, 85, 105);
+  const addrLines = doc.splitTextToSize(HEAD_OFFICE_ADDRESS, boxWidth - 8);
+  doc.text(addrLines, shipBoxX + 4, currentY + 14.5);
+
+  let shipMetaY = currentY + 14.5 + addrLines.length * 3.4 + 1;
   doc.setTextColor(100, 116, 139);
   if (po.created_by) {
-    doc.text(`Created By: ${po.created_by}`, shipBoxX + 4, currentY + 15);
+    doc.text(`Created By: ${po.created_by}`, shipBoxX + 4, shipMetaY);
+    shipMetaY += 3.5;
   }
-  doc.text('Order Type: Approximate PO', shipBoxX + 4, currentY + 19.5);
+  doc.text('Order Type: Approximate PO', shipBoxX + 4, shipMetaY);
 
   currentY += boxHeight + 5;
 

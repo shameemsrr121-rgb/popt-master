@@ -8,14 +8,13 @@ import {
   Trash2,
   Database,
   Lock,
-  Warehouse,
-  CheckCircle,
   Download,
   Edit2,
 } from 'lucide-react';
-import { CompanyProfile, User, Location } from '../types';
+import { CompanyProfile, User } from '../types';
 import { supabase, hashPassword } from '../lib/supabase';
 import { exportCompressedDatabaseBackup } from '../lib/backup';
+import { HEAD_OFFICE_NAME, HEAD_OFFICE_ADDRESS } from '../lib/headOffice';
 import {
   APP_VERSION,
   DEFAULT_APK_DOWNLOAD_URL,
@@ -35,21 +34,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   currentUser,
   onRefresh
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'profile' | 'users' | 'locations'>('profile');
+  const [activeSubTab, setActiveSubTab] = useState<'profile' | 'users'>('profile');
   const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [remoteUpdate, setRemoteUpdate] = useState<RemoteVersionInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [usersList, setUsersList] = useState<User[]>([]);
-  const [locationsList, setLocationsList] = useState<Location[]>([]);
-  const [isLoadingLocations, setIsLoadingLocations] = useState(false);
-
-  // Locations Form State
-  const [locCode, setLocCode] = useState('');
-  const [locName, setLocName] = useState('');
-  const [locType, setLocType] = useState('Warehouse');
-  const [locAddress, setLocAddress] = useState('');
-  const [isCreatingLocation, setIsCreatingLocation] = useState(false);
 
   // Company Profile form
   const [companyName, setCompanyName] = useState(companyProfile?.company_name || '');
@@ -115,7 +105,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     fetchUsers();
-    fetchLocations();
     checkForNewerAppVersion().then((info) => {
       if (info) setRemoteUpdate(info);
     });
@@ -127,64 +116,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       .select('id, username, full_name, role, is_admin, can_delete_po, show_procurement, show_inventory, show_supplier, show_report, show_margin, show_google_sheets, show_admin_panel, created_at, updated_at')
       .order('id', { ascending: true });
     setUsersList(data || []);
-  };
-
-  const fetchLocations = async () => {
-    setIsLoadingLocations(true);
-    try {
-      const { data, error } = await supabase.from('locations').select('*').order('name');
-      if (error) throw error;
-      setLocationsList(data || []);
-    } catch (err: any) {
-      console.error('Error fetching locations:', err);
-    } finally {
-      setIsLoadingLocations(false);
-    }
-  };
-
-  const handleCreateLocation = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!locCode.trim() || !locName.trim()) {
-      alert('Branch Code and Branch Name are required');
-      return;
-    }
-
-    setIsCreatingLocation(true);
-    try {
-      const { error } = await supabase.from('locations').insert({
-        code: locCode.trim().toUpperCase(),
-        name: locName.trim(),
-        type: locType,
-        address: locAddress.trim(),
-        is_active: true
-      });
-
-      if (error) throw error;
-      alert(`Branch / Location "${locName.trim()}" created successfully!`);
-      setLocCode('');
-      setLocName('');
-      setLocType('Warehouse');
-      setLocAddress('');
-      await fetchLocations();
-      onRefresh();
-    } catch (err: any) {
-      alert(`Error creating branch: ${err.message}`);
-    } finally {
-      setIsCreatingLocation(false);
-    }
-  };
-
-  const handleDeleteLocation = async (locationId: number, locationName: string) => {
-    if (confirm(`Are you sure you want to delete branch "${locationName}"?`)) {
-      try {
-        const { error } = await supabase.from('locations').delete().eq('id', locationId);
-        if (error) throw error;
-        await fetchLocations();
-        onRefresh();
-      } catch (err: any) {
-        alert(`Error deleting branch: ${err.message}`);
-      }
-    }
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -374,15 +305,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           >
             Users &amp; Roles
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('locations')}
-            className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
-              activeSubTab === 'locations' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            Branches &amp; Locations
-          </button>
         </div>
       </div>
 
@@ -536,13 +458,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Store Address / Branches</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Company Address</label>
               <input
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
+                placeholder={HEAD_OFFICE_ADDRESS}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
               />
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-2.5 text-xs">
+              <MapPin className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-slate-900">PO Delivery Location: {HEAD_OFFICE_NAME}</div>
+                <div className="text-slate-500 mt-0.5">{HEAD_OFFICE_ADDRESS}</div>
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -798,162 +728,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     : editingUserId !== null
                     ? 'Save Role & Permissions'
                     : 'Create User Account'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Subtab: Branches & Locations */}
-      {activeSubTab === 'locations' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left 2 Cols: Locations List */}
-          <div className="lg:col-span-2 space-y-4">
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <Warehouse className="w-5 h-5 text-indigo-600" /> Operational Branches &amp; Hubs
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Warehouses and retail outlets available across Purchase Orders and Inventory tracking
-                  </p>
-                </div>
-                <span className="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg self-start sm:self-auto">
-                  {locationsList.length} {locationsList.length === 1 ? 'Location' : 'Locations'}
-                </span>
-              </div>
-
-              {isLoadingLocations ? (
-                <div className="py-12 text-center text-slate-400 text-sm">Loading locations...</div>
-              ) : locationsList.length === 0 ? (
-                <div className="py-12 text-center text-slate-400 text-sm">
-                  No branches or locations found. Add your first location using the form on the right.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {locationsList.map((loc) => (
-                    <div
-                      key={loc.id}
-                      className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0 mt-0.5">
-                          <MapPin className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-sm text-slate-900">{loc.name}</span>
-                            <span className="font-mono text-xs px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-semibold">
-                              {loc.code}
-                            </span>
-                            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-medium">
-                              {loc.type || 'Warehouse'}
-                            </span>
-                            {loc.is_active && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-                                <CheckCircle className="w-3 h-3" /> Active
-                              </span>
-                            )}
-                          </div>
-                          {loc.address && (
-                            <p className="text-xs text-slate-500 mt-1 whitespace-pre-line leading-relaxed">
-                              {loc.address}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center self-end sm:self-center gap-2">
-                        <button
-                          onClick={() => handleDeleteLocation(loc.id, loc.name)}
-                          className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                          title="Delete Location"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Right Col: Add Location Form */}
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 h-fit">
-            <h2 className="text-base font-bold text-slate-900 mb-1 flex items-center gap-2">
-              <Plus className="w-4 h-4 text-indigo-600" /> Add New Branch / Location
-            </h2>
-            <p className="text-xs text-slate-500 mb-4">
-              Add a physical warehouse, depot, or retail storefront
-            </p>
-
-            <form onSubmit={handleCreateLocation} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Branch / Location Code *
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. BR01, WH02, CHN01"
-                  value={locCode}
-                  onChange={(e) => setLocCode(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm uppercase font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Branch / Store Name *
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Madurai Retail Branch, Coimbatore Hub"
-                  value={locName}
-                  onChange={(e) => setLocName(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Location Type
-                </label>
-                <select
-                  value={locType}
-                  onChange={(e) => setLocType(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                >
-                  <option value="Warehouse">Warehouse</option>
-                  <option value="Retail Outlet">Retail Outlet</option>
-                  <option value="Distribution Hub">Distribution Hub</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Address
-                </label>
-                <textarea
-                  placeholder="Street address, city, pin code..."
-                  value={locAddress}
-                  onChange={(e) => setLocAddress(e.target.value)}
-                  rows={3}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none resize-none"
-                />
-              </div>
-
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={isCreatingLocation}
-                  className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition-all disabled:opacity-50"
-                >
-                  {isCreatingLocation ? 'Saving...' : 'Add Branch / Location'}
                 </button>
               </div>
             </form>

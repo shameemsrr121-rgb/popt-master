@@ -186,13 +186,6 @@ export function App() {
         }
       });
 
-      const locationsPromise = supabase.from('locations').select('*').order('name').then(({ data }) => {
-        if (data) {
-          setLocations(data);
-          writeAppCache(uid, { locations: data });
-        }
-      });
-
       const inventoryPromise = supabase.from('inventory').select('*').order('name').limit(1000).then(({ data }) => {
         if (data) {
           setInventory(data);
@@ -204,7 +197,6 @@ export function App() {
         profilePromise,
         ordersPromise,
         suppliersPromise,
-        locationsPromise,
         inventoryPromise,
       ]);
     } catch (err) {
@@ -404,7 +396,7 @@ export function App() {
   const pendingDeliveriesCount = openPOCount;
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans w-full max-w-full overflow-x-hidden">
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans w-full max-w-full overflow-x-hidden">
       <Navbar
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
