@@ -16,6 +16,11 @@ export function isTextileDepartment(
   const dept = (department || '').trim().toLowerCase();
   const div = (division || '').trim().toLowerCase();
 
+  // Sarees are always counted as Qty (pcs), never MTR
+  if (div === 'sarees' || div === 'saree' || dept.includes('saree')) {
+    return false;
+  }
+
   if (dept === 'textile' || dept === 'textiles' || div === 'textile' || div === 'textiles') {
     return true;
   }
@@ -23,8 +28,10 @@ export function isTextileDepartment(
   if (dept && hierarchyList && hierarchyList.length > 0) {
     const match = hierarchyList.find((h) => h.department.trim().toLowerCase() === dept);
     if (match) {
+      const matchDiv = (match.division || '').trim().toLowerCase();
+      if (matchDiv === 'sarees' || matchDiv === 'saree') return false;
       if (match.type === 'Textile') return true;
-      if ((match.division || '').trim().toLowerCase().includes('textile')) return true;
+      if (matchDiv.includes('textile')) return true;
       return false;
     }
   }
@@ -32,8 +39,10 @@ export function isTextileDepartment(
   if (dept && inventory && inventory.length > 0) {
     const invMatch = inventory.find((i) => (i.department || '').trim().toLowerCase() === dept);
     if (invMatch) {
+      const invDiv = (invMatch.division || '').trim().toLowerCase();
+      if (invDiv === 'sarees' || invDiv === 'saree') return false;
       if (invMatch.type === 'Textile' || invMatch.category === 'Textile') return true;
-      if ((invMatch.division || '').trim().toLowerCase().includes('textile')) return true;
+      if (invDiv.includes('textile')) return true;
       return false;
     }
   }
