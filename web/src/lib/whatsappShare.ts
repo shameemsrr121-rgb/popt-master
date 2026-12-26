@@ -124,10 +124,8 @@ export async function sharePurchaseOrderOnWhatsApp(
   po: PurchaseOrder,
   supplier?: Supplier,
   company?: CompanyProfile | null,
-  overridePhone?: string,
   preloadedPdfBlob?: Blob | null
 ): Promise<{ method: 'capacitor_share' | 'share_api' | 'wa_link'; success: boolean }> {
-  const targetPhone = sanitizeWhatsAppPhone(overridePhone || supplier?.phone || '');
   const safePoNumber = (po.po_number || 'Purchase_Order').replace(/[^a-zA-Z0-9._-]/g, '_');
   const pdfFileName = `${safePoNumber}.pdf`;
   const messageText = formatPurchaseOrderWhatsAppMessage(po, supplier, company);
@@ -147,7 +145,7 @@ export async function sharePurchaseOrderOnWhatsApp(
         title: `Purchase Order ${po.po_number || ''}`.trim(),
         text: messageText,
         files: [writeResult.uri],
-        dialogTitle: 'Send PO PDF on WhatsApp'
+        dialogTitle: 'Share PO on WhatsApp'
       });
 
       return { method: 'capacitor_share', success: true };
@@ -204,9 +202,8 @@ export async function sharePurchaseOrderOnWhatsApp(
   }
 
   const encodedText = encodeURIComponent(messageText);
-  const whatsappUrl = targetPhone
-    ? `https://wa.me/${targetPhone}?text=${encodedText}`
-    : `https://wa.me/?text=${encodedText}`;
+  // Always open WhatsApp share picker without targeting a default supplier number
+  const whatsappUrl = `https://wa.me/?text=${encodedText}`;
   window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
   return { method: 'wa_link', success: true };
 }

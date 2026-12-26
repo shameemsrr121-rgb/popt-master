@@ -49,21 +49,33 @@ export const SearchableSupplierSelect: React.FC<SearchableSupplierSelectProps> =
     }
   }, [isOpen]);
 
+  const sortedSuppliers = useMemo(() => {
+    return [...suppliers]
+      .sort((a, b) => {
+        const locCompare = (a.address || '').localeCompare(b.address || '');
+        return locCompare !== 0 ? locCompare : a.name.localeCompare(b.name);
+      })
+      .map((s) => ({
+        supplier: s,
+        search: `${s.name} ${s.code || ''} ${s.address || ''}`.toLowerCase(),
+      }));
+  }, [suppliers]);
+
   const normalizedQuery = query.trim().toLowerCase();
   const filteredSuppliers = useMemo(() => {
-    const list = normalizedQuery
-      ? suppliers.filter(
-          (s) =>
-            s.name.toLowerCase().includes(normalizedQuery) ||
-            (s.code && s.code.toLowerCase().includes(normalizedQuery)) ||
-            (s.address && s.address.toLowerCase().includes(normalizedQuery))
-        )
-      : [...suppliers];
-    return list.sort((a, b) => {
-      const locCompare = (a.address || '').localeCompare(b.address || '');
-      return locCompare !== 0 ? locCompare : a.name.localeCompare(b.name);
-    });
-  }, [suppliers, normalizedQuery]);
+    if (!normalizedQuery) return sortedSuppliers.map((x) => x.supplier);
+    return sortedSuppliers.filter((x) => x.search.includes(normalizedQuery)).map((x) => x.supplier);
+  }, [sortedSuppliers, normalizedQuery]);
+
+  const MAX_VISIBLE_SUPPLIERS = 60;
+  const visibleSuppliers = useMemo(() => {
+    if (filteredSuppliers.length <= MAX_VISIBLE_SUPPLIERS) return filteredSuppliers;
+    const sliced = filteredSuppliers.slice(0, MAX_VISIBLE_SUPPLIERS);
+    if (selectedSupplier && !sliced.some((s) => Number(s.id) === Number(selectedSupplier.id))) {
+      return [selectedSupplier, ...sliced.slice(0, MAX_VISIBLE_SUPPLIERS - 1)];
+    }
+    return sliced;
+  }, [filteredSuppliers, selectedSupplier]);
 
   return (
     <div ref={containerRef} className="relative">
@@ -148,31 +160,38 @@ export const SearchableSupplierSelect: React.FC<SearchableSupplierSelectProps> =
                 No suppliers match "{query}"
               </div>
             ) : (
-              filteredSuppliers.map((s) => {
-                const isSelected = Boolean(value) && Number(s.id) === Number(value);
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      onChange(s.id);
-                      setIsOpen(false);
-                    }}
-                    className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
-                      isSelected
-                        ? 'bg-indigo-50 text-indigo-700'
-                        : 'text-slate-800 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span className="truncate">
-                      {s.name}{' '}
-                      {s.code ? <span className="text-slate-400 font-normal">({s.code})</span> : ''}
-                      {s.address ? <span className="text-indigo-500 font-normal"> • {s.address}</span> : ''}
-                    </span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
-                  </button>
-                );
-              })
+              <>
+                {visibleSuppliers.map((s) => {
+                  const isSelected = Boolean(value) && Number(s.id) === Number(value);
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        onChange(s.id);
+                        setIsOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
+                        isSelected
+                          ? 'bg-indigo-50 text-indigo-700'
+                          : 'text-slate-800 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="truncate">
+                        {s.name}{' '}
+                        {s.code ? <span className="text-slate-400 font-normal">({s.code})</span> : ''}
+                        {s.address ? <span className="text-indigo-500 font-normal"> • {s.address}</span> : ''}
+                      </span>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                    </button>
+                  );
+                })}
+                {filteredSuppliers.length > MAX_VISIBLE_SUPPLIERS && (
+                  <div className="px-3 py-2 text-[11px] text-slate-400 text-center bg-slate-50/70">
+                    Showing {visibleSuppliers.length} of {filteredSuppliers.length} suppliers — type to filter
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
