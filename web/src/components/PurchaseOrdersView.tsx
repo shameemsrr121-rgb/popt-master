@@ -123,7 +123,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
             .map((h) => h.department)
             .filter((d) => Boolean(d) && d.trim().toLowerCase() !== 'general')
         )
-      ),
+      ).sort((a, b) => a.localeCompare(b)),
     [hierarchyList]
   );
 
@@ -135,7 +135,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
             .map((h) => h.department)
             .filter((d) => Boolean(d) && d.trim().toLowerCase() !== 'general')
         )
-      ),
+      ).sort((a, b) => a.localeCompare(b)),
     [hierarchyList]
   );
   
