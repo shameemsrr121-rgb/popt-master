@@ -277,7 +277,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       {/* Navigation Tabs Bar (Desktop and Horizontal Scroll on Mobile with no-scrollbar) */}
-      <div className="bg-slate-50/95 border-t border-slate-200 backdrop-blur-sm w-full">
+      <div className="bg-slate-900/95 border-t border-slate-800 backdrop-blur-md w-full">
         <div className="w-full max-w-[1920px] mx-auto px-2 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
           <nav
             ref={tabsNavRef}
@@ -296,17 +296,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                   data-active={isActive ? 'true' : 'false'}
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleTabSelect(item.id)}
-                  className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                  className={`flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                     isActive
-                      ? 'bg-white text-red-600 border border-red-200 shadow-sm font-semibold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/80 border border-transparent'
+                      ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/40 shadow-sm font-semibold'
+                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 border border-transparent'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isActive ? 'text-red-600' : 'text-slate-500'}`} aria-hidden="true" />
+                  <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isActive ? 'text-indigo-400' : 'text-slate-500'}`} aria-hidden="true" />
                   <span>{item.label}</span>
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className={`px-1.5 py-0.2 sm:py-0.5 text-[10px] sm:text-xs font-bold rounded-full ${
-                      isActive ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-green-50 text-green-700 border border-green-200'
+                    <span className={`px-1.5 py-0.5 text-[10px] sm:text-xs font-bold rounded-full ${
+                      isActive ? 'bg-indigo-500/30 text-indigo-200 border border-indigo-400/40' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                     }`}>
                       {item.badge}
                     </span>
@@ -341,17 +341,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => handleTabSelect(item.id)}
                 className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-red-50 text-red-700 border border-red-200 font-semibold'
-                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/40 font-semibold'
+                    : 'text-slate-400 hover:bg-slate-800/80 hover:text-slate-100'
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-red-600' : 'text-slate-500'}`} />
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-indigo-400' : 'text-slate-500'}`} />
                   <span>{item.label}</span>
                 </div>
                 {item.badge !== undefined && item.badge > 0 && (
                   <span className={`px-2 py-0.5 text-xs font-bold rounded-full ${
-                    isActive ? 'bg-white text-red-700 border border-red-200' : 'bg-green-50 text-green-700 border border-green-200'
+                    isActive ? 'bg-indigo-500/30 text-indigo-200 border border-indigo-400/40' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                   }`}>
                     {item.badge}
                   </span>

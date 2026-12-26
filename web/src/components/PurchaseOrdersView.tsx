@@ -75,7 +75,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [poFeedback, setPoFeedback] = useState<{ type: 'synced' | 'queued'; message: string } | null>(null);
-  const [mobileTableMode, setMobileTableMode] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedSupplierFilter, setSelectedSupplierFilter] = useState('ALL');
   const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState('ALL');
@@ -1687,23 +1686,16 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setMobileTableMode((prev) => !prev)}
-                      className="md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-semibold"
-                    >
-                      {mobileTableMode ? 'Card View' : 'Web Table View'}
-                    </button>
-                    <button
-                      type="button"
                       onClick={addLineItem}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-all active:scale-[0.98]"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-sm transition-all active:scale-[0.98]"
                     >
                       <Plus className="w-4 h-4" /> Add Product to PO
                     </button>
                   </div>
                 </div>
 
-                {/* Mobile Card Layout: Start & End Size -> Snap -> Colour & Set -> Design -> Qty & Rate */}
-                <div className={mobileTableMode ? 'hidden' : 'md:hidden space-y-3'}>
+                {/* Mobile & Small Tablet Card Layout */}
+                <div className="md:hidden space-y-3">
                   {lineItems.map((item, idx) => {
                     const itemPhotos = parsePhotoList(item.photo_uri);
                     const [startSize, endSize] = parseSizeRange(item.c2_size);
@@ -1986,8 +1978,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   })}
                 </div>
 
-                {/* Desktop & Optional Mobile Table Layout: Start & End Size -> Pic (Snap) -> Colour -> Set -> Design -> Qty -> Rate */}
-                <div className={mobileTableMode ? 'block overflow-x-auto border border-slate-200 rounded-2xl' : 'hidden md:block overflow-x-auto border border-slate-200 rounded-2xl'}>
+                {/* Desktop Table Layout */}
+                <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
                       <tr>
@@ -2574,7 +2566,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         )}
 
                         {/* Details directly below the grouped pics (full unsplit qty) */}
-                        <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 text-xs">
                           <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
                             <div className="text-[10px] uppercase font-bold text-slate-400">Size</div>
                             <div className="font-bold text-slate-800">{item.c2_size || '—'}</div>
@@ -2850,7 +2842,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                   {modalPhotos.map((photoUrl, pIdx) => {
                     const isUploading = !!uploadingPhotoUrls[photoUrl];
                     return (
