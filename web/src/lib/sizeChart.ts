@@ -112,20 +112,28 @@ export interface AutoQuantityResult {
   sizeCount: number;
   colourCount: number;
   setCount: number;
+  designCount: number;
   totalQty: number;
 }
 
+/**
+ * Calculate auto quantity:
+ *   sizes × colours × sets × designs
+ * Each attached photo/snap counts as 1 design (when photoCount > 0; minimum 1).
+ */
 export function computeAutoQuantity(
   startSize?: string | null,
   endSize?: string | null,
   colour?: string | null,
-  setOption?: string | null
+  setOption?: string | null,
+  photoCount = 0
 ): AutoQuantityResult | null {
   const rawSizeCount = calculateSizeCount(startSize, endSize);
   const colourCount = parseMultiplierCount(colour);
   const setCount = parseMultiplierCount(setOption);
+  const designCount = Math.max(1, Math.floor(Number(photoCount) || 0));
 
-  if (rawSizeCount === 0 && colourCount === 1 && setCount === 1) {
+  if (rawSizeCount === 0 && colourCount === 1 && setCount === 1 && designCount === 1) {
     return null;
   }
 
@@ -134,6 +142,7 @@ export function computeAutoQuantity(
     sizeCount,
     colourCount,
     setCount,
-    totalQty: sizeCount * colourCount * setCount,
+    designCount,
+    totalQty: sizeCount * colourCount * setCount * designCount,
   };
 }

@@ -399,7 +399,7 @@ export function generatePurchaseOrderPDF(
       item.department && item.department.toLowerCase() !== 'general' ? item.department : '',
       item.division || ''
     ].filter(Boolean).join(' • ');
-    const photoTag = imgs.length > 1 ? `  [${imgs.length} photos]` : '';
+    const photoTag = imgs.length > 1 ? `  [${imgs.length} designs]` : '';
 
     // Card outer container
     doc.setFillColor(255, 255, 255);
@@ -473,7 +473,7 @@ export function generatePurchaseOrderPDF(
     );
     drawField(
       rowIsTextile ? 'MTR' : 'Quantity',
-      `${formatQtyValue(qty)} ${rowIsTextile ? 'mtr' : 'pcs'}`,
+      `${formatQtyValue(qty)} ${rowIsTextile ? 'mtr' : 'pcs'}${imgs.length > 1 ? ` (${imgs.length} designs)` : ''}`,
       x1,
       innerY + 19.5
     );

@@ -401,6 +401,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [activeItemCameraMode, setActiveItemCameraMode] = useState<'append' | 'replace'>('append');
   const [uploadingPhotoUrls, setUploadingPhotoUrls] = useState<Record<string, boolean>>({});
   const [manualQtyIndices, setManualQtyIndices] = useState<Record<number, boolean>>({});
+  const manualQtyIndicesRef = useRef<Record<number, boolean>>({});
+  manualQtyIndicesRef.current = manualQtyIndices;
   const itemFileInputRef = useRef<HTMLInputElement | null>(null);
   const [targetUploadIndex, setTargetUploadIndex] = useState<number | null>(null);
   const [snapOptionsModal, setSnapOptionsModal] = useState<{
@@ -553,7 +555,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     const existing = lineItemsRef.current[index];
     if (!existing) return;
     const [startSize, endSize] = parseSizeRange(existing.c2_size);
-    const autoQty = computeAutoQuantity(startSize, endSize, existing.c4_colour, existing.c1_brand);
+    const photoCount = parsePhotoList(existing.photo_uri).length;
+    const autoQty = computeAutoQuantity(startSize, endSize, existing.c4_colour, existing.c1_brand, photoCount);
     setManualQtyIndices((prev) => {
       const next = { ...prev };
       delete next[index];
@@ -567,8 +570,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const handleSizeRangeChange = (index: number, nextStart: string, nextEnd: string) => {
     const existing = lineItemsRef.current[index];
     const nextSize = formatSizeRange(nextStart, nextEnd);
-    const autoQty = computeAutoQuantity(nextStart, nextEnd, existing?.c4_colour, existing?.c1_brand);
-    const isManual = !!manualQtyIndices[index];
+    const photoCount = parsePhotoList(existing?.photo_uri).length;
+    const autoQty = computeAutoQuantity(nextStart, nextEnd, existing?.c4_colour, existing?.c1_brand, photoCount);
+    const isManual = !!manualQtyIndicesRef.current[index];
     updateLineItem(index, {
       c2_size: nextSize,
       ...(!isManual && autoQty ? { quantity_ordered: autoQty.totalQty } : {})
@@ -582,11 +586,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   ) => {
     const existing = lineItemsRef.current[index];
     const [startSize, endSize] = parseSizeRange(existing?.c2_size);
-    const prevAutoQty = computeAutoQuantity(startSize, endSize, existing?.c4_colour, existing?.c1_brand);
+    const photoCount = parsePhotoList(existing?.photo_uri).length;
+    const prevAutoQty = computeAutoQuantity(startSize, endSize, existing?.c4_colour, existing?.c1_brand, photoCount);
     const nextColour = field === 'c4_colour' ? value : existing?.c4_colour || '';
     const nextSet = field === 'c1_brand' ? value : existing?.c1_brand || '';
-    const nextAutoQty = computeAutoQuantity(startSize, endSize, nextColour, nextSet);
-    const isManual = !!manualQtyIndices[index];
+    const nextAutoQty = computeAutoQuantity(startSize, endSize, nextColour, nextSet, photoCount);
+    const isManual = !!manualQtyIndicesRef.current[index];
     const multiplierChanged = prevAutoQty?.totalQty !== nextAutoQty?.totalQty;
     updateLineItem(index, {
       [field]: value,
@@ -642,8 +647,15 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       const item = prev[index];
       if (!item) return prev;
       const updated = [...prev];
+      const [startSize, endSize] = parseSizeRange(item.c2_size);
+      const isManual = !!manualQtyIndicesRef.current[index];
       if (photoIndex === undefined) {
-        updated[index] = computeLineItemTotals({ ...item, photo_uri: null });
+        const nextAutoQty = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand, 0);
+        updated[index] = computeLineItemTotals({
+          ...item,
+          photo_uri: null,
+          ...(!isManual ? { quantity_ordered: nextAutoQty?.totalQty ?? 1 } : {})
+        });
       } else {
         const photos = parsePhotoList(item.photo_uri);
         const removedUrl = photos[photoIndex];
@@ -651,9 +663,17 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           URL.revokeObjectURL(removedUrl);
         }
         const nextPhotos = photos.filter((_, i) => i !== photoIndex);
+        const nextAutoQty = computeAutoQuantity(
+          startSize,
+          endSize,
+          item.c4_colour,
+          item.c1_brand,
+          nextPhotos.length
+        );
         updated[index] = computeLineItemTotals({
           ...item,
-          photo_uri: serializePhotoList(nextPhotos)
+          photo_uri: serializePhotoList(nextPhotos),
+          ...(!isManual ? { quantity_ordered: nextAutoQty?.totalQty ?? 1 } : {})
         });
       }
       return updated;
@@ -757,10 +777,20 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       if (!item) return prev;
       const existing = mode === 'append' ? parsePhotoList(item.photo_uri) : [];
       const nextPhotos = [...existing, ...newUrls];
+      const [startSize, endSize] = parseSizeRange(item.c2_size);
+      const nextAutoQty = computeAutoQuantity(
+        startSize,
+        endSize,
+        item.c4_colour,
+        item.c1_brand,
+        nextPhotos.length
+      );
+      const isManual = !!manualQtyIndicesRef.current[index];
       const updated = [...prev];
       updated[index] = computeLineItemTotals({
         ...item,
-        photo_uri: serializePhotoList(nextPhotos)
+        photo_uri: serializePhotoList(nextPhotos),
+        ...(!isManual && nextAutoQty ? { quantity_ordered: nextAutoQty.totalQty } : {})
       });
       return updated;
     });
@@ -1784,7 +1814,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <label className="block text-[11px] font-semibold text-slate-600">
-                              Snap / Photos {itemPhotos.length > 0 ? `(${itemPhotos.length})` : ''}
+                              Snap / Photos{' '}
+                              {itemPhotos.length > 0
+                                ? `(${itemPhotos.length} ${itemPhotos.length === 1 ? 'design' : 'designs'})`
+                                : ''}
                             </label>
                             {itemPhotos.length > 0 && (
                               <button
@@ -1923,7 +1956,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                   {isPoTextile ? 'MTR *' : 'Qty *'}
                                 </label>
                                 {manualQtyIndices[idx] && (() => {
-                                  const auto = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand);
+                                  const auto = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand, itemPhotos.length);
                                   return auto && auto.totalQty !== Number(item.quantity_ordered) ? (
                                     <button
                                       type="button"
@@ -1946,6 +1979,14 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold"
                                 required
                               />
+                              {!manualQtyIndices[idx] && itemPhotos.length > 1 && (() => {
+                                const auto = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand, itemPhotos.length);
+                                return auto ? (
+                                  <div className="mt-1 text-[10px] font-semibold text-indigo-600">
+                                    {auto.sizeCount}s × {auto.colourCount}c × {auto.setCount} set × {auto.designCount}d = {auto.totalQty}
+                                  </div>
+                                ) : null;
+                              })()}
                             </div>
 
                             <div>
@@ -2180,7 +2221,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                 required
                               />
                               {manualQtyIndices[idx] && (() => {
-                                const auto = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand);
+                                const auto = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand, itemPhotos.length);
                                 return auto && auto.totalQty !== Number(item.quantity_ordered) ? (
                                   <button
                                     type="button"
@@ -2189,6 +2230,14 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                   >
                                     Auto: {auto.totalQty}
                                   </button>
+                                ) : null;
+                              })()}
+                              {!manualQtyIndices[idx] && itemPhotos.length > 1 && (() => {
+                                const auto = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand, itemPhotos.length);
+                                return auto ? (
+                                  <div className="mt-1 text-[9px] font-semibold text-indigo-600 whitespace-nowrap">
+                                    {auto.sizeCount}s×{auto.colourCount}c×{auto.setCount}×{auto.designCount}d
+                                  </div>
                                 ) : null;
                               })()}
                             </td>
@@ -2474,8 +2523,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               </span>
                             )}
                             {photos.length > 1 && (
-                              <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
-                                {photos.length} photos
+                              <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded shrink-0">
+                                {photos.length} designs
                               </span>
                             )}
                           </div>
@@ -2581,6 +2630,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             </div>
                             <div className="font-extrabold text-slate-900">
                               {formatQtyValue(qty)} {rowIsTextile ? 'mtr' : 'pcs'}
+                              {photos.length > 1 && (
+                                <span className="ml-1 text-[10px] font-semibold text-indigo-600">
+                                  ({photos.length} designs)
+                                </span>
+                              )}
                             </div>
                           </div>
                           <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
@@ -2703,17 +2757,25 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       {snapOptionsModal && (() => {
         const modalItem = lineItems[snapOptionsModal.index];
         const modalPhotos = parsePhotoList(modalItem?.photo_uri);
+        const modalPhotoCount = modalPhotos.length;
         const [modalStartSize, modalEndSize] = parseSizeRange(modalItem?.c2_size);
         const modalAutoQty = computeAutoQuantity(
           modalStartSize,
           modalEndSize,
           snapOptionsModal.colour,
-          snapOptionsModal.setOption
+          snapOptionsModal.setOption,
+          modalPhotoCount
         );
+        const modalDisplayedQty =
+          !snapOptionsModal.isManualQty && modalAutoQty
+            ? String(modalAutoQty.totalQty)
+            : snapOptionsModal.qty;
         const modalQtyNum =
-          snapOptionsModal.qty.trim() !== ''
-            ? Math.max(0, Number(snapOptionsModal.qty) || 0)
-            : modalAutoQty?.totalQty ?? 0;
+          !snapOptionsModal.isManualQty && modalAutoQty
+            ? modalAutoQty.totalQty
+            : snapOptionsModal.qty.trim() !== ''
+              ? Math.max(0, Number(snapOptionsModal.qty) || 0)
+              : modalAutoQty?.totalQty ?? 0;
         const modalRateNum =
           snapOptionsModal.costRate.trim() === '' ? 0 : Number(snapOptionsModal.costRate) || 0;
         const modalApproxTotal = modalQtyNum * modalRateNum;
@@ -2722,10 +2784,22 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         const updateModalField = (field: 'colour' | 'setOption', value: string) => {
           setSnapOptionsModal((prev) => {
             if (!prev) return null;
-            const prevAuto = computeAutoQuantity(modalStartSize, modalEndSize, prev.colour, prev.setOption);
+            const prevAuto = computeAutoQuantity(
+              modalStartSize,
+              modalEndSize,
+              prev.colour,
+              prev.setOption,
+              modalPhotoCount
+            );
             const nextColour = field === 'colour' ? value : prev.colour;
             const nextSet = field === 'setOption' ? value : prev.setOption;
-            const nextAuto = computeAutoQuantity(modalStartSize, modalEndSize, nextColour, nextSet);
+            const nextAuto = computeAutoQuantity(
+              modalStartSize,
+              modalEndSize,
+              nextColour,
+              nextSet,
+              modalPhotoCount
+            );
             const shouldUpdateQty =
               !prev.isManualQty &&
               nextAuto &&
@@ -2742,9 +2816,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           const parsedRate =
             snapOptionsModal.costRate.trim() === '' ? 0 : Number(snapOptionsModal.costRate) || 0;
           const parsedQty =
-            snapOptionsModal.qty.trim() !== ''
-              ? Math.max(0, Number(snapOptionsModal.qty) || 0)
-              : modalAutoQty?.totalQty;
+            !snapOptionsModal.isManualQty && modalAutoQty
+              ? modalAutoQty.totalQty
+              : snapOptionsModal.qty.trim() !== ''
+                ? Math.max(0, Number(snapOptionsModal.qty) || 0)
+                : modalAutoQty?.totalQty;
           return {
             c4_colour: snapOptionsModal.colour.trim(),
             c1_brand: snapOptionsModal.setOption.trim(),
@@ -2801,7 +2877,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     Product #{snapOptionsModal.index + 1} Photos &amp; Details
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    {modalPhotos.length} {modalPhotos.length === 1 ? 'pic' : 'pics'} attached — add more pics, fill details &amp; create PO
+                    {modalPhotos.length > 0
+                      ? `${modalPhotos.length} ${modalPhotos.length === 1 ? 'pic (1 design)' : `pics (${modalPhotos.length} designs)`} — each snap multiplies qty for same size, colour & set`
+                      : 'Add pics — each snap counts as a separate design to multiply qty'}
                   </p>
                 </div>
                 <button
@@ -2975,7 +3053,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       min="1"
                       step="1"
                       placeholder="1"
-                      value={snapOptionsModal.qty}
+                      value={modalDisplayedQty}
                       onChange={(e) => {
                         const val = e.target.value;
                         setSnapOptionsModal((prev) =>
@@ -3007,7 +3085,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-center justify-between gap-2">
                   <span className="font-semibold text-slate-600">
                     {modalAutoQty && !snapOptionsModal.isManualQty
-                      ? `${isPoTextile ? 'Auto MTR' : 'Auto Qty'} (${modalAutoQty.sizeCount}s × ${modalAutoQty.colourCount}c × ${modalAutoQty.setCount} set = ${modalAutoQty.totalQty} ${isPoTextile ? 'mtr' : 'pcs'})`
+                      ? `${isPoTextile ? 'Auto MTR' : 'Auto Qty'} (${modalAutoQty.sizeCount}s × ${modalAutoQty.colourCount}c × ${modalAutoQty.setCount} set${modalAutoQty.designCount > 1 ? ` × ${modalAutoQty.designCount} designs` : ''} = ${modalAutoQty.totalQty} ${isPoTextile ? 'mtr' : 'pcs'})`
                       : `Approx. Item Total (${formatQtyValue(modalQtyNum)} ${isPoTextile ? 'mtr' : 'pcs'})`}
                   </span>
                   <span className="font-extrabold text-slate-900 shrink-0">

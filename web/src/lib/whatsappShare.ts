@@ -45,7 +45,7 @@ export function formatPurchaseOrderWhatsAppMessage(
           item.c2_size ? `Size: ${item.c2_size}` : '',
           colour ? `Colour: ${colour}` : '',
           setOption ? `Set: ${setOption}` : '',
-          photos.length > 1 ? `${photos.length} pics` : ''
+          photos.length > 1 ? `${photos.length} designs` : ''
         ].filter(Boolean).join(', ');
         const metaSuffix = meta ? ` (${meta})` : '';
         const unitLabel = isTextileDepartment(
