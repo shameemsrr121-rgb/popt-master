@@ -148,7 +148,10 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center justify-between h-16 gap-2">
           {/* Logo & Company Name */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-white border border-slate-200 flex items-center justify-center font-extrabold text-lg sm:text-xl text-slate-900 shadow-sm">
+            <div
+              className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl border flex items-center justify-center font-extrabold text-lg sm:text-xl shadow-sm"
+              style={{ backgroundColor: '#ffffff', borderColor: '#e2e8f0', color: '#0f172a' }}
+            >
               P
             </div>
             <div className="min-w-0">

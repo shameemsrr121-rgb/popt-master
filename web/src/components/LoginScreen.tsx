@@ -101,7 +101,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       <div className="bg-slate-800/90 border border-slate-700/80 rounded-3xl max-w-md w-full p-8 shadow-2xl backdrop-blur-xl relative z-10">
         {/* Logo & Header */}
         <div className="text-center mb-8">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-white border border-slate-200 flex items-center justify-center font-black text-2xl text-slate-900 shadow-xl shadow-slate-950/30 mb-4">
+          <div
+            className="w-14 h-14 mx-auto rounded-2xl border flex items-center justify-center font-black text-2xl shadow-xl shadow-slate-950/30 mb-4"
+            style={{ backgroundColor: '#ffffff', borderColor: '#e2e8f0', color: '#0f172a' }}
+          >
             P
           </div>
           <h1 className="text-2xl font-black text-white tracking-tight">POPT Master</h1>
