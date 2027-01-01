@@ -1,4 +1,4 @@
-const CACHE_NAME = 'popt-v15';
+const CACHE_NAME = 'popt-v16';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

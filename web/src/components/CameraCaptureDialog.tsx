@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Camera, X, RefreshCw, Check, AlertCircle, Image as ImageIcon, Plus } from 'lucide-react';
+import { Camera, X, RefreshCw, Check, AlertCircle, Image as ImageIcon } from 'lucide-react';
 
 export interface CapturedPhotoEntry {
   file: File;
@@ -44,6 +44,7 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
 
   const [capturedDataUrl, setCapturedDataUrl] = useState<string | null>(null);
   const [batchPhotos, setBatchPhotos] = useState<CapturedPhotoEntry[]>([]);
+  const [justSnapped, setJustSnapped] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [isStartingStream, setIsStartingStream] = useState(false);
@@ -162,6 +163,16 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+
+    if (allowMultiple) {
+      // Keep camera live in continuous capturing mode; click "Use Photo" when done
+      const file = dataUrlToFile(dataUrl);
+      setBatchPhotos((prev) => [...prev, { file, previewUrl: dataUrl }]);
+      setJustSnapped(true);
+      window.setTimeout(() => setJustSnapped(false), 140);
+      return;
+    }
+
     setCapturedDataUrl(dataUrl);
     stopStream();
   };
@@ -184,14 +195,6 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
     setBatchPhotos([]);
     setCapturedDataUrl(null);
     onClose();
-  };
-
-  const handleAddAnotherPic = () => {
-    if (!capturedDataUrl) return;
-    const file = dataUrlToFile(capturedDataUrl);
-    setBatchPhotos((prev) => [...prev, { file, previewUrl: capturedDataUrl }]);
-    setCapturedDataUrl(null);
-    startCamera(facingMode);
   };
 
   const handleRemoveBatchPhoto = (removeIdx: number) => {
@@ -302,6 +305,10 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
                 </div>
               )}
 
+              {justSnapped && (
+                <div className="absolute inset-0 bg-white/60 pointer-events-none transition-opacity" />
+              )}
+
               {/* Grid guide overlay */}
               <div className="absolute inset-4 border border-white/20 rounded-2xl pointer-events-none flex flex-col justify-between p-2">
                 <div className="flex justify-between">
@@ -381,7 +388,7 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
         />
 
         {/* Bottom Shutter & Action Bar */}
-        <div className="p-4 bg-slate-950/70 border-t border-slate-800 flex items-center justify-between gap-2">
+        <div className="p-3.5 sm:p-4 bg-slate-950/70 border-t border-slate-800 flex items-center justify-between gap-2">
           {capturedDataUrl ? (
             <div className="flex items-center justify-between w-full gap-2">
               <button
@@ -391,28 +398,17 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
               >
                 <RefreshCw className="w-4 h-4" /> Retake
               </button>
-              {allowMultiple && (
-                <button
-                  type="button"
-                  onClick={handleAddAnotherPic}
-                  className="flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all shadow-md shadow-indigo-900/40"
-                >
-                  <Plus className="w-4 h-4" /> Add Pic
-                </button>
-              )}
               <button
                 type="button"
                 onClick={handleConfirmPhoto}
                 className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all shadow-md shadow-emerald-900/40"
               >
                 <Check className="w-4 h-4" />
-                {allowMultiple && totalPendingCount > 1
-                  ? `Use ${totalPendingCount} Pics`
-                  : 'Use Photo'}
+                Use Photo
               </button>
             </div>
           ) : (
-            <div className="flex items-center justify-between w-full">
+            <div className="flex items-center justify-between w-full gap-2">
               {/* Native device camera prompt button */}
               <button
                 type="button"
@@ -429,7 +425,7 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
                 type="button"
                 onClick={handleSnap}
                 disabled={isStartingStream || !!cameraError}
-                className="w-14 h-14 rounded-full border-4 border-indigo-400 bg-white hover:bg-slate-200 flex items-center justify-center shadow-lg shadow-indigo-500/20 active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed mx-auto"
+                className="w-14 h-14 rounded-full border-4 border-indigo-400 bg-white hover:bg-slate-200 flex items-center justify-center shadow-lg shadow-indigo-500/20 active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed mx-auto shrink-0"
                 title="Snap Photo"
               >
                 <div className="w-10 h-10 rounded-full bg-indigo-600" />
@@ -439,15 +435,16 @@ export const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({
                 <button
                   type="button"
                   onClick={handleConfirmPhoto}
-                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 transition-colors"
+                  className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-emerald-900/40 transition-colors shrink-0"
                 >
-                  <Check className="w-3.5 h-3.5" /> Done ({batchPhotos.length})
+                  <Check className="w-4 h-4" />
+                  <span>{batchPhotos.length > 1 ? `Use Photo (${batchPhotos.length})` : 'Use Photo'}</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200 transition-colors"
+                  className="px-3 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200 transition-colors shrink-0"
                 >
                   Cancel
                 </button>

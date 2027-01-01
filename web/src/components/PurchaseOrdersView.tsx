@@ -2070,22 +2070,23 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                 </button>
                               </div>
                             ) : (
-                              <div className="flex items-center gap-1.5 flex-wrap">
+                              <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => handleOpenCameraForItem(idx, 'append')}
-                                  title="Add another pic to this product"
+                                  title="Open camera in capturing mode"
                                   className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs transition-transform active:scale-95"
                                 >
-                                  <Plus className="w-3.5 h-3.5" /> Add Pic
+                                  <Camera className="w-3.5 h-3.5" /> Snap More
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleTriggerItemFileInput(idx)}
-                                  title="Upload another photo for this product"
-                                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-slate-50 text-slate-600 border border-slate-200 text-[11px] font-medium"
+                                  title="Upload photo"
+                                  aria-label="Upload photo"
+                                  className="p-2 rounded-xl bg-slate-50 text-slate-600 border border-slate-200"
                                 >
-                                  <Upload className="w-3 h-3" /> Upload
+                                  <Upload className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             )}
@@ -2320,12 +2321,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => handleOpenCameraForItem(idx, 'append')}
-                                      title="Add another pic to this product"
-                                      aria-label="Add pic"
+                                      title="Open camera to capture more photos"
+                                      aria-label="Open camera"
                                       className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[9px] font-bold shadow-2xs shrink-0"
                                     >
-                                      <Plus className="w-3 h-3" />
-                                      <span>Add Pic</span>
+                                      <Camera className="w-3 h-3" />
+                                      <span>Snap</span>
                                     </button>
                                   </div>
                                   <div className="flex items-center gap-1.5">
@@ -3088,11 +3089,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </button>
               </div>
 
-              {/* Separate Photos Grid + Add Pic to SAME product */}
+              {/* Separate Photos Grid (space-saving layout) */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-700">
-                    Separate Pics ({modalPhotos.length})
+                    Pics ({modalPhotos.length})
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -3107,12 +3108,12 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       onClick={() => handleOpenCameraForItem(snapOptionsModal.index, 'append')}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs"
                     >
-                      <Plus className="w-3.5 h-3.5" /> Add Pic
+                      <Camera className="w-3.5 h-3.5" /> Snap
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-4 gap-2">
                   {modalPhotos.map((photoUrl, pIdx) => {
                     const isUploading = !!uploadingPhotoUrls[photoUrl];
                     return (
@@ -3150,15 +3151,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       </div>
                     );
                   })}
-
-                  <button
-                    type="button"
-                    onClick={() => handleOpenCameraForItem(snapOptionsModal.index, 'append')}
-                    className="aspect-square rounded-xl border-2 border-dashed border-indigo-300 bg-indigo-50/60 hover:bg-indigo-100/70 text-indigo-700 flex flex-col items-center justify-center gap-0.5 transition-colors"
-                  >
-                    <Plus className="w-5 h-5" />
-                    <span className="text-[10px] font-bold">Add Pic</span>
-                  </button>
                 </div>
               </div>
 
