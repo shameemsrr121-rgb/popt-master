@@ -12,7 +12,6 @@ import {
   User, 
   CompanyProfile, 
   Supplier, 
-  Location, 
   InventoryItem, 
   PurchaseOrder
 } from './types';
@@ -57,7 +56,6 @@ export function App() {
   );
   const [orders, setOrders] = useState<PurchaseOrder[]>(() => initialCache?.orders ?? []);
   const [suppliers, setSuppliers] = useState<Supplier[]>(() => initialCache?.suppliers ?? []);
-  const [locations, setLocations] = useState<Location[]>(() => initialCache?.locations ?? []);
   const [inventory, setInventory] = useState<InventoryItem[]>(() => initialCache?.inventory ?? []);
   const [isLoading, setIsLoading] = useState<boolean>(
     () => !(initialCache && initialCache.updatedAt > 0)
@@ -90,7 +88,7 @@ export function App() {
       .from('purchase_orders')
       .select('id, po_number, supplier_id, supplier_name, order_date_millis, expected_delivery_date_millis, payment_terms, status, subtotal, tax_amount, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, inventory_item_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, tax_percent, taxable_amount, tax_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
       .order('id', { ascending: false })
-      .limit(500);
+      .limit(150);
     if (ordersData) {
       setOrders(ordersData);
       writeAppCache(userIdRef.current, { orders: ordersData });
@@ -174,7 +172,7 @@ export function App() {
         .from('purchase_orders')
         .select('id, po_number, supplier_id, supplier_name, order_date_millis, expected_delivery_date_millis, payment_terms, status, subtotal, tax_amount, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, inventory_item_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, tax_percent, taxable_amount, tax_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
         .order('id', { ascending: false })
-        .limit(500)
+        .limit(150)
         .then(({ data }) => {
           if (data) {
             setOrders(data);
@@ -194,23 +192,10 @@ export function App() {
           }
         });
 
-      const inventoryPromise = supabase
-        .from('inventory')
-        .select('id, sku, name, category, unit, unit_cost, standard_selling_price, current_stock, min_reorder_level, default_supplier_id, division, section, department, category1, category2, category3, category4, category5, category6')
-        .order('name')
-        .limit(1000)
-        .then(({ data }) => {
-          if (data) {
-            setInventory(data);
-            writeAppCache(uid, { inventory: data });
-          }
-        });
-
       await Promise.all([
         profilePromise,
         ordersPromise,
         suppliersPromise,
-        inventoryPromise,
       ]);
     } catch (err) {
       console.error('Error fetching Supabase data:', err);
@@ -231,7 +216,6 @@ export function App() {
     setCompanyProfile(null);
     setOrders([]);
     setSuppliers([]);
-    setLocations([]);
     setInventory([]);
     setIsLoading(true);
     localStorage.removeItem('popt_user_session');
@@ -249,7 +233,6 @@ export function App() {
         if (cached.companyProfile) setCompanyProfile(cached.companyProfile);
         if (cached.orders.length > 0) setOrders(cached.orders);
         if (cached.suppliers.length > 0) setSuppliers(cached.suppliers);
-        if (cached.locations.length > 0) setLocations(cached.locations);
         if (cached.inventory.length > 0) setInventory(cached.inventory);
         setIsLoading(false);
       }
@@ -327,18 +310,13 @@ export function App() {
       }, 300);
     };
 
-    // Setup targeted Realtime subscriptions for immediate sync without re-fetching all 6 tables
+    // Targeted Realtime subscription for Purchase Orders (reduces unnecessary background DB traffic)
     const channel = supabase
       .channel('schema-db-changes')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'purchase_orders' },
         () => scheduleTargetedRefresh('po', fetchOrdersOnly)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'inventory' },
-        () => scheduleTargetedRefresh('inv', fetchInventoryOnly)
       )
       .subscribe();
 
@@ -385,7 +363,10 @@ export function App() {
     if (currentUser && currentTab && tabPermissions[currentTab] === false) {
       setCurrentTab('dashboard');
     }
-  }, [currentTab, currentUser]);
+    if (currentUser && currentTab === 'inventory' && inventory.length === 0) {
+      void fetchInventoryOnly();
+    }
+  }, [currentTab, currentUser, inventory.length, fetchInventoryOnly]);
 
   const offlineAsPurchaseOrders = useMemo(
     () => pendingOfflinePOs.map(pendingToPurchaseOrder),
@@ -512,7 +493,6 @@ export function App() {
           <PurchaseOrdersView
             orders={mergedOrders}
             suppliers={suppliers}
-            locations={locations}
             inventory={inventory}
             companyProfile={companyProfile}
             currentUser={currentUser}
@@ -539,7 +519,10 @@ export function App() {
           <InventorySuppliersView
             inventory={inventory}
             suppliers={suppliers}
-            onRefresh={fetchData}
+            onRefresh={() => {
+              void fetchInventoryOnly();
+              void fetchData();
+            }}
             currentUser={currentUser}
           />
         )}

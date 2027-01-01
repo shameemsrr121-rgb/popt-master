@@ -1,7 +1,6 @@
 import {
   CompanyProfile,
   InventoryItem,
-  Location,
   PurchaseOrder,
   Supplier,
 } from '../types';
@@ -11,13 +10,15 @@ export interface AppDataSnapshot {
   companyProfile: CompanyProfile | null;
   orders: PurchaseOrder[];
   suppliers: Supplier[];
-  locations: Location[];
   inventory: InventoryItem[];
   updatedAt: number;
 }
 
 const CACHE_PREFIX = 'popt_app_cache_v1_';
 const MAX_CACHED_ORDERS = 60;
+
+const memorySnapshots = new Map<number, AppDataSnapshot>();
+const writeTimers = new Map<number, number>();
 
 function stripInlinePhoto(uri?: string | null): string | null | undefined {
   if (!uri) return uri;
@@ -41,19 +42,23 @@ function sanitizeOrdersForCache(orders: PurchaseOrder[]): PurchaseOrder[] {
 
 export function readAppCache(userId?: number | null): AppDataSnapshot | null {
   if (!userId || typeof window === 'undefined') return null;
+  const inMem = memorySnapshots.get(userId);
+  if (inMem) return inMem;
+
   try {
     const raw = localStorage.getItem(`${CACHE_PREFIX}${userId}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<AppDataSnapshot>;
     if (!parsed || typeof parsed !== 'object') return null;
-    return {
+    const snap: AppDataSnapshot = {
       companyProfile: parsed.companyProfile ?? null,
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       suppliers: Array.isArray(parsed.suppliers) ? parsed.suppliers : [],
-      locations: Array.isArray(parsed.locations) ? parsed.locations : [],
       inventory: Array.isArray(parsed.inventory) ? parsed.inventory : [],
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
     };
+    memorySnapshots.set(userId, snap);
+    return snap;
   } catch {
     return null;
   }
@@ -76,8 +81,6 @@ export function writeAppCache(userId: number | undefined | null, partial: Partia
           : existing?.orders ?? [],
       suppliers:
         partial.suppliers !== undefined ? partial.suppliers : existing?.suppliers ?? [],
-      locations:
-        partial.locations !== undefined ? partial.locations : existing?.locations ?? [],
       inventory:
         partial.inventory !== undefined
           ? partial.inventory.map((item) => ({
@@ -87,9 +90,26 @@ export function writeAppCache(userId: number | undefined | null, partial: Partia
           : existing?.inventory ?? [],
       updatedAt: Date.now(),
     };
-    localStorage.setItem(`${CACHE_PREFIX}${userId}`, JSON.stringify(next));
+    memorySnapshots.set(userId, next);
+
+    // Coalesce rapid parallel startup writes into one non-blocking storage flush
+    const existingTimer = writeTimers.get(userId);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+    }
+    const timerId = window.setTimeout(() => {
+      writeTimers.delete(userId);
+      const latest = memorySnapshots.get(userId);
+      if (!latest) return;
+      try {
+        localStorage.setItem(`${CACHE_PREFIX}${userId}`, JSON.stringify(latest));
+      } catch {
+        // Ignore storage quota or serialization errors so caching never breaks the app
+      }
+    }, 100);
+    writeTimers.set(userId, timerId);
   } catch {
-    // Ignore storage quota or serialization errors so caching never breaks the app
+    // Ignore storage errors
   }
 }
 
@@ -97,9 +117,18 @@ export function clearAppCache(userId?: number | null): void {
   if (typeof window === 'undefined') return;
   try {
     if (userId) {
+      memorySnapshots.delete(userId);
+      const pending = writeTimers.get(userId);
+      if (pending !== undefined) {
+        window.clearTimeout(pending);
+        writeTimers.delete(userId);
+      }
       localStorage.removeItem(`${CACHE_PREFIX}${userId}`);
       return;
     }
+    memorySnapshots.clear();
+    writeTimers.forEach((t) => window.clearTimeout(t));
+    writeTimers.clear();
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const key = localStorage.key(i);
       if (key && key.startsWith(CACHE_PREFIX)) {
