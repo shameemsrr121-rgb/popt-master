@@ -6,6 +6,7 @@ export interface VoiceAvailabilityInfo {
   onDeviceAvailable: boolean;
   online: boolean;
   permissionGranted?: boolean;
+  permissionState?: 'granted' | 'prompt' | 'denied' | 'unknown';
 }
 
 export interface VoiceCaptureResult {
@@ -118,12 +119,58 @@ export async function checkVoiceSupport(): Promise<VoiceAvailabilityInfo> {
   }
 
   const webSupported = Boolean(getWebSpeechCtor());
+  let permissionState: VoiceAvailabilityInfo['permissionState'] = 'unknown';
+  if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+    try {
+      const status = await navigator.permissions.query({
+        name: 'microphone' as PermissionName,
+      });
+      if (
+        status.state === 'granted' ||
+        status.state === 'prompt' ||
+        status.state === 'denied'
+      ) {
+        permissionState = status.state;
+      }
+    } catch {
+      // Some browsers (e.g. Safari/Firefox) do not support permissions.query('microphone')
+    }
+  }
   return {
     supported: webSupported,
     isNativeAndroid: false,
     onDeviceAvailable: false,
     online,
+    permissionGranted: permissionState === 'granted',
+    permissionState,
   };
+}
+
+/**
+ * Trigger the browser's native microphone permission dialog directly inside a user gesture
+ * and immediately release the audio stream so SpeechRecognition can bind cleanly.
+ */
+export async function requestMicrophonePermission(): Promise<
+  'granted' | 'denied' | 'no_device' | 'unsupported'
+> {
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    const info = await checkVoiceSupport();
+    return info.permissionGranted ? 'granted' : 'denied';
+  }
+  if (typeof navigator === 'undefined' || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
+    return getWebSpeechCtor() ? 'granted' : 'unsupported';
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((track) => track.stop());
+    return 'granted';
+  } catch (rawErr: unknown) {
+    const errName = (rawErr as { name?: string })?.name || '';
+    if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+      return 'no_device';
+    }
+    return 'denied';
+  }
 }
 
 export async function openAndroidVoiceSettings(): Promise<boolean> {
@@ -269,7 +316,36 @@ export async function captureVoiceCommand(options?: {
     throw err;
   }
 
-  await cancelActiveVoiceCapture();
+  // Stop any prior browser recognizer synchronously without breaking user gesture activation
+  if (activeWebRecognition) {
+    const prevRec = activeWebRecognition;
+    activeWebRecognition = null;
+    try {
+      prevRec.abort();
+    } catch {
+      // Ignore abort error
+    }
+  }
+
+  // Prompt the user for microphone permission cleanly via getUserMedia before SpeechRecognition
+  if (typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
+    const permResult = await requestMicrophonePermission();
+    if (permResult === 'no_device') {
+      const err: VoiceCaptureError = {
+        code: 'NO_MICROPHONE',
+        message: 'No microphone was detected on this device.',
+      };
+      throw err;
+    }
+    if (permResult === 'denied') {
+      const err: VoiceCaptureError = {
+        code: 'PERMISSION_DENIED',
+        message:
+          'Microphone permission is blocked. Click the tune/lock icon next to the site URL, set Microphone to Allow, reload, and tap Allow when prompted.',
+      };
+      throw err;
+    }
+  }
 
   return new Promise<VoiceCaptureResult>((resolve, reject) => {
     const recognition = new SpeechCtor();

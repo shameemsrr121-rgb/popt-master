@@ -187,6 +187,7 @@ interface VoiceAssistantBarProps {
   listeningLabel?: string;
   feedback: VoiceUiFeedback | null;
   onToggleListen: () => void;
+  onRequestMicPermission?: () => void;
   onDismissFeedback: () => void;
   onSelectSupplier?: (supplier: Supplier) => void;
   onSelectDepartment?: (department: string) => void;
@@ -202,11 +203,17 @@ export const VoiceAssistantBar: React.FC<VoiceAssistantBarProps> = ({
   listeningLabel,
   feedback,
   onToggleListen,
+  onRequestMicPermission,
   onDismissFeedback,
   onSelectSupplier,
   onSelectDepartment,
   onOpenVoiceSettings,
 }) => {
+  const showAllowMicButton =
+    Boolean(onRequestMicPermission) &&
+    Boolean(availability?.supported) &&
+    !availability?.isNativeAndroid &&
+    availability?.permissionState !== 'granted';
   const engineBadge = availability?.isNativeAndroid
     ? availability.onDeviceAvailable
       ? 'Offline On-Device'
@@ -241,28 +248,41 @@ export const VoiceAssistantBar: React.FC<VoiceAssistantBarProps> = ({
           <p className="text-[11px] text-slate-500 mt-0.5 truncate">{hintText}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleListen}
-          disabled={availability !== null && !availability.supported}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold shadow-xs transition-all active:scale-95 disabled:opacity-50 shrink-0 ${
-            isListening
-              ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse'
-              : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-          }`}
-        >
-          {isListening ? (
-            <>
-              <MicOff className="w-3.5 h-3.5" />
-              <span>Stop Mic</span>
-            </>
-          ) : (
-            <>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {showAllowMicButton && (
+            <button
+              type="button"
+              onClick={onRequestMicPermission}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold transition-colors"
+              title="Prompt browser to allow microphone access"
+            >
               <Mic className="w-3.5 h-3.5" />
-              <span>Speak</span>
-            </>
+              <span>Allow Mic</span>
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={onToggleListen}
+            disabled={availability !== null && !availability.supported}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold shadow-xs transition-all active:scale-95 disabled:opacity-50 shrink-0 ${
+              isListening
+                ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse'
+                : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+            }`}
+          >
+            {isListening ? (
+              <>
+                <MicOff className="w-3.5 h-3.5" />
+                <span>Stop Mic</span>
+              </>
+            ) : (
+              <>
+                <Mic className="w-3.5 h-3.5" />
+                <span>Speak</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       <VoiceFeedbackBanner

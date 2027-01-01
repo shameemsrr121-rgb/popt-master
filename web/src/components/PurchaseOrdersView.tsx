@@ -38,6 +38,7 @@ import {
   checkVoiceSupport,
   cancelActiveVoiceCapture,
   openAndroidVoiceSettings,
+  requestMicrophonePermission,
   stopActiveVoiceCapture,
   type VoiceAvailabilityInfo,
 } from '../lib/voiceRecognition';
@@ -1065,6 +1066,31 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     } finally {
       setVoiceListeningTarget((prev) => (prev === targetKey ? null : prev));
       setVoicePartialTranscript('');
+      checkVoiceSupport().then(setVoiceAvailability).catch(() => {});
+    }
+  };
+
+  const handleRequestMicPermission = async () => {
+    const status = await requestMicrophonePermission();
+    const updated = await checkVoiceSupport().catch(() => null);
+    if (updated) setVoiceAvailability(updated);
+
+    if (status === 'granted') {
+      setVoiceFeedback({
+        type: 'success',
+        message: 'Microphone allowed! Tap Speak or any Voice mic button.',
+      });
+    } else if (status === 'no_device') {
+      setVoiceFeedback({
+        type: 'error',
+        message: 'No microphone was found on this device.',
+      });
+    } else {
+      setVoiceFeedback({
+        type: 'error',
+        message:
+          'Browser still has Microphone blocked. Click the tune/lock icon to the left of the URL, set Microphone to Allow, and reload.',
+      });
     }
   };
 
@@ -1730,6 +1756,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   }
                   feedback={voiceFeedback}
                   onToggleListen={() => handleTriggerVoice('po_assistant', 'po_assistant', 0)}
+                  onRequestMicPermission={handleRequestMicPermission}
                   onDismissFeedback={() => setVoiceFeedback(null)}
                   onSelectSupplier={(sup) => {
                     setSupplierId(sup.id);
@@ -3256,6 +3283,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 onToggleListen={() =>
                   handleTriggerVoice('snap_assistant', 'snap_assistant', snapOptionsModal.index)
                 }
+                onRequestMicPermission={handleRequestMicPermission}
                 onDismissFeedback={() => setVoiceFeedback(null)}
                 onOpenVoiceSettings={() => {
                   openAndroidVoiceSettings().catch(() => {});
