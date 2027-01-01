@@ -32,6 +32,16 @@ import { parsePhotoList, serializePhotoList } from '../lib/photoList';
 import { HEAD_OFFICE_NAME, HEAD_OFFICE_ADDRESS, HEAD_OFFICE_FULL_LOCATION } from '../lib/headOffice';
 import { CameraCaptureDialog, type CapturedPhotoEntry } from './CameraCaptureDialog';
 import { SearchableSupplierSelect, SearchableDepartmentInput } from './SearchableDropdowns';
+import { VoiceAssistantBar, VoiceMicButton, type VoiceUiFeedback } from './VoiceCommandControls';
+import {
+  captureVoiceCommand,
+  checkVoiceSupport,
+  cancelActiveVoiceCapture,
+  openAndroidVoiceSettings,
+  stopActiveVoiceCapture,
+  type VoiceAvailabilityInfo,
+} from '../lib/voiceRecognition';
+import { parsePoVoiceCommand, type VoiceTargetMode } from '../lib/voiceCommandParser';
 import {
   deletePendingOfflinePO,
   OfflinePurchaseOrderDraft,
@@ -114,6 +124,18 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [quickDeptType, setQuickDeptType] = useState<'Textile' | 'Readymade'>('Readymade');
   const [isSavingDept, setIsSavingDept] = useState(false);
 
+  // Offline & Online Voice Command state
+  const [voiceAvailability, setVoiceAvailability] = useState<VoiceAvailabilityInfo | null>(null);
+  const [isOfflineVoiceEnv, setIsOfflineVoiceEnv] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [voiceListeningTarget, setVoiceListeningTarget] = useState<string | null>(null);
+  const [voicePartialTranscript, setVoicePartialTranscript] = useState('');
+  const [voiceFeedback, setVoiceFeedback] = useState<VoiceUiFeedback | null>(null);
+
+  const mergedSuppliersRef = useRef<Supplier[]>(mergedSuppliers);
+  mergedSuppliersRef.current = mergedSuppliers;
+
   const departmentOptions = useMemo(
     () =>
       Array.from(
@@ -125,6 +147,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       ).sort((a, b) => a.localeCompare(b)),
     [hierarchyList]
   );
+
+  const departmentOptionsRef = useRef<string[]>(departmentOptions);
+  departmentOptionsRef.current = departmentOptions;
 
   const itemDepartmentOptions = useMemo(
     () =>
@@ -316,8 +341,27 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       if (cached.length > 0) {
         setHierarchyList(cached);
       }
+      checkVoiceSupport().then(setVoiceAvailability).catch(() => {});
+    } else {
+      cancelActiveVoiceCapture().catch(() => {});
+      setVoiceListeningTarget(null);
+      setVoicePartialTranscript('');
+      setVoiceFeedback(null);
     }
   }, [isCreateOpen]);
+
+  useEffect(() => {
+    const syncNetworkStatus = () => {
+      setIsOfflineVoiceEnv(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+    };
+    window.addEventListener('online', syncNetworkStatus);
+    window.addEventListener('offline', syncNetworkStatus);
+    return () => {
+      window.removeEventListener('online', syncNetworkStatus);
+      window.removeEventListener('offline', syncNetworkStatus);
+      cancelActiveVoiceCapture().catch(() => {});
+    };
+  }, []);
 
   // Handle department change & auto-populate division, section, tax type
   const handleDepartmentChange = (deptName: string) => {
@@ -798,6 +842,230 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     entries.forEach((entry) => {
       void uploadSinglePhotoForItem(index, entry.file, entry.previewUrl);
     });
+  };
+
+  const handleTriggerVoice = async (
+    targetKey: string,
+    mode: VoiceTargetMode,
+    itemIndex = 0
+  ) => {
+    if (voiceListeningTarget === targetKey) {
+      await stopActiveVoiceCapture();
+      setVoiceListeningTarget(null);
+      return;
+    }
+
+    setVoiceFeedback(null);
+    setVoicePartialTranscript('');
+    setVoiceListeningTarget(targetKey);
+
+    try {
+      const result = await captureVoiceCommand({
+        language: 'en-IN',
+        preferOffline: true,
+        onPartial: (partial) => setVoicePartialTranscript(partial),
+        onStateChange: (status) => {
+          if (status === 'idle') {
+            setVoiceListeningTarget((prev) => (prev === targetKey ? null : prev));
+          }
+        },
+      });
+
+      const parsed = parsePoVoiceCommand(
+        result.transcript,
+        mergedSuppliersRef.current,
+        departmentOptionsRef.current,
+        mode,
+        result.matches.slice(1)
+      );
+
+      const appliedSummary: string[] = [];
+
+      if (parsed.supplierMatch) {
+        setShowQuickAddSupplier(false);
+        setSupplierId(parsed.supplierMatch.value.id);
+        appliedSummary.push(`Supplier: ${parsed.supplierMatch.value.name}`);
+      }
+
+      if (parsed.departmentMatch) {
+        setShowQuickAddDept(false);
+        handleDepartmentChange(parsed.departmentMatch.value);
+        appliedSummary.push(`Dept: ${parsed.departmentMatch.value}`);
+      }
+
+      if (parsed.startSize || parsed.endSize) {
+        const currentItem = lineItemsRef.current[itemIndex];
+        const [curStart, curEnd] = parseSizeRange(currentItem?.c2_size);
+        const nextStart = parsed.startSize || curStart;
+        const nextEnd = parsed.endSize || curEnd;
+        handleSizeRangeChange(itemIndex, nextStart, nextEnd);
+        appliedSummary.push(`Size: ${formatSizeRange(nextStart, nextEnd)}`);
+      }
+
+      const activeModal = snapModalDraftRef.current;
+      let latestModalSnapshot = activeModal;
+      if (
+        activeModal &&
+        (mode === 'snap_assistant' ||
+          mode === 'colour' ||
+          mode === 'set' ||
+          mode === 'rate' ||
+          mode === 'qty')
+      ) {
+        const modalItem = lineItemsRef.current[activeModal.index];
+        const [mStart, mEnd] = parseSizeRange(modalItem?.c2_size);
+        const mPhotoCount = parsePhotoList(modalItem?.photo_uri).length;
+
+        const prevAuto = computeAutoQuantity(
+          mStart,
+          mEnd,
+          activeModal.colour,
+          activeModal.setOption,
+          mPhotoCount
+        );
+        const nextColour = parsed.colour !== undefined ? parsed.colour : activeModal.colour;
+        const nextSet = parsed.setOption !== undefined ? parsed.setOption : activeModal.setOption;
+        const nextRate = parsed.costRate !== undefined ? parsed.costRate : activeModal.costRate;
+        const nextAuto = computeAutoQuantity(mStart, mEnd, nextColour, nextSet, mPhotoCount);
+        let nextQty = activeModal.qty;
+        let nextIsManual = activeModal.isManualQty;
+
+        if (parsed.qty !== undefined) {
+          nextQty = parsed.qty;
+          nextIsManual = true;
+        } else if (
+          !activeModal.isManualQty &&
+          nextAuto &&
+          (prevAuto?.totalQty !== nextAuto.totalQty || activeModal.qty.trim() === '')
+        ) {
+          nextQty = String(nextAuto.totalQty);
+        }
+
+        latestModalSnapshot = {
+          ...activeModal,
+          colour: nextColour,
+          setOption: nextSet,
+          costRate: nextRate,
+          qty: nextQty,
+          isManualQty: nextIsManual,
+        };
+        setSnapOptionsModal(latestModalSnapshot);
+
+        if (parsed.colour !== undefined) appliedSummary.push(`Colour: ${parsed.colour}`);
+        if (parsed.setOption !== undefined) appliedSummary.push(`Set: ${parsed.setOption}`);
+        if (parsed.costRate !== undefined) appliedSummary.push(`Rate: ₹${parsed.costRate}`);
+        if (parsed.qty !== undefined) appliedSummary.push(`Qty: ${parsed.qty}`);
+      } else {
+        if (parsed.colour !== undefined) {
+          handleColourOrSetChange(itemIndex, 'c4_colour', parsed.colour);
+          appliedSummary.push(`Colour: ${parsed.colour}`);
+        }
+        if (parsed.setOption !== undefined) {
+          handleColourOrSetChange(itemIndex, 'c1_brand', parsed.setOption);
+          appliedSummary.push(`Set: ${parsed.setOption}`);
+        }
+        if (parsed.costRate !== undefined) {
+          updateLineItem(itemIndex, { unit_price: Number(parsed.costRate) || 0 });
+          appliedSummary.push(`Rate: ₹${parsed.costRate}`);
+        }
+        if (parsed.qty !== undefined) {
+          handleManualQtyChange(itemIndex, parsed.qty);
+          appliedSummary.push(`Qty: ${parsed.qty}`);
+        }
+        if (parsed.design !== undefined) {
+          updateLineItem(itemIndex, { c3_design: parsed.design });
+          appliedSummary.push(`Design: ${parsed.design}`);
+        }
+      }
+
+      if (parsed.action === 'add_pic' && latestModalSnapshot) {
+        appliedSummary.push('Opening camera for extra pic');
+        handleOpenCameraForItem(latestModalSnapshot.index, 'append');
+      } else if (parsed.action === 'open_camera') {
+        appliedSummary.push('Opening camera');
+        handleOpenCameraForItem(latestModalSnapshot ? latestModalSnapshot.index : itemIndex, 'append');
+      } else if (parsed.action === 'save_details' && latestModalSnapshot) {
+        const idx = latestModalSnapshot.index;
+        const parsedRate =
+          latestModalSnapshot.costRate.trim() === '' ? 0 : Number(latestModalSnapshot.costRate) || 0;
+        const parsedQty =
+          latestModalSnapshot.qty.trim() !== '' ? Math.max(0, Number(latestModalSnapshot.qty) || 0) : undefined;
+        setManualQtyIndices((prev) => ({
+          ...prev,
+          [idx]: latestModalSnapshot!.isManualQty && latestModalSnapshot!.qty.trim() !== ''
+        }));
+        updateLineItem(idx, {
+          c4_colour: latestModalSnapshot.colour.trim(),
+          c1_brand: latestModalSnapshot.setOption.trim(),
+          unit_price: parsedRate,
+          ...(parsedQty !== undefined ? { quantity_ordered: parsedQty } : {})
+        });
+        setSnapOptionsModal(null);
+        appliedSummary.push('Saved photo details');
+      } else if (parsed.action === 'create_po') {
+        if (latestModalSnapshot) {
+          const idx = latestModalSnapshot.index;
+          const parsedRate =
+            latestModalSnapshot.costRate.trim() === '' ? 0 : Number(latestModalSnapshot.costRate) || 0;
+          const parsedQty =
+            latestModalSnapshot.qty.trim() !== '' ? Math.max(0, Number(latestModalSnapshot.qty) || 0) : undefined;
+          const updatedList = [...lineItemsRef.current];
+          if (updatedList[idx]) {
+            updatedList[idx] = computeLineItemTotals({
+              ...updatedList[idx],
+              c4_colour: latestModalSnapshot.colour.trim(),
+              c1_brand: latestModalSnapshot.setOption.trim(),
+              unit_price: parsedRate,
+              ...(parsedQty !== undefined ? { quantity_ordered: parsedQty } : {})
+            });
+          }
+          setLineItemsSynced(updatedList);
+          await handleCreatePO(undefined, updatedList);
+        } else {
+          await handleCreatePO();
+        }
+        return;
+      }
+
+      const showSupplierChoices =
+        (parsed.supplierCandidates?.length || 0) > 1 &&
+        (!parsed.supplierMatch || parsed.supplierMatch.score < 0.9);
+      const showDeptChoices =
+        (parsed.departmentCandidates?.length || 0) > 1 &&
+        (!parsed.departmentMatch || parsed.departmentMatch.score < 0.9);
+
+      if (appliedSummary.length > 0) {
+        setVoiceFeedback({
+          type: 'success',
+          message: appliedSummary.join(' · '),
+          transcript: result.transcript,
+          supplierChoices: showSupplierChoices ? parsed.supplierCandidates : undefined,
+          departmentChoices: showDeptChoices ? parsed.departmentCandidates : undefined,
+        });
+      } else {
+        setVoiceFeedback({
+          type: 'info',
+          message: parsed.unmatchedReason || `Could not match "${result.transcript}".`,
+          transcript: result.transcript,
+          supplierChoices: parsed.supplierCandidates?.length ? parsed.supplierCandidates : undefined,
+          departmentChoices: parsed.departmentCandidates?.length
+            ? parsed.departmentCandidates
+            : undefined,
+        });
+      }
+    } catch (err: unknown) {
+      const voiceErr = err as { code?: string; message?: string; canOpenSettings?: boolean };
+      if (voiceErr?.code !== 'CANCELLED') {
+        setVoiceFeedback({
+          type: 'error',
+          message: voiceErr?.message || 'Voice command could not be captured.',
+          canOpenSettings: Boolean(voiceErr?.canOpenSettings),
+        });
+      }
+    } finally {
+      setVoiceListeningTarget((prev) => (prev === targetKey ? null : prev));
+      setVoicePartialTranscript('');
+    }
   };
 
   const handleOpenCameraForItem = (index: number, mode: 'append' | 'replace' = 'append') => {
@@ -1438,24 +1706,74 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               }}
               className="mt-5 space-y-6"
             >
+              {/* Offline & Online Voice Command Bar */}
+              {!snapOptionsModal && (
+                <VoiceAssistantBar
+                  variant="po"
+                  isListening={
+                    voiceListeningTarget === 'po_assistant' ||
+                    voiceListeningTarget === 'supplier' ||
+                    voiceListeningTarget === 'department' ||
+                    Boolean(voiceListeningTarget?.startsWith('sizes:'))
+                  }
+                  isOffline={isOfflineVoiceEnv}
+                  availability={voiceAvailability}
+                  partialTranscript={voicePartialTranscript}
+                  listeningLabel={
+                    voiceListeningTarget === 'supplier'
+                      ? 'Speak Supplier name...'
+                      : voiceListeningTarget === 'department'
+                        ? 'Speak Department...'
+                        : voiceListeningTarget?.startsWith('sizes:')
+                          ? 'Speak Size range (e.g. 12 to 28)...'
+                          : 'Listening for PO command...'
+                  }
+                  feedback={voiceFeedback}
+                  onToggleListen={() => handleTriggerVoice('po_assistant', 'po_assistant', 0)}
+                  onDismissFeedback={() => setVoiceFeedback(null)}
+                  onSelectSupplier={(sup) => {
+                    setSupplierId(sup.id);
+                    setShowQuickAddSupplier(false);
+                    setVoiceFeedback({ type: 'success', message: `Selected Supplier: ${sup.name}` });
+                  }}
+                  onSelectDepartment={(dept) => {
+                    handleDepartmentChange(dept);
+                    setShowQuickAddDept(false);
+                    setVoiceFeedback({ type: 'success', message: `Selected Dept: ${dept}` });
+                  }}
+                  onOpenVoiceSettings={() => {
+                    openAndroidVoiceSettings().catch(() => {});
+                  }}
+                />
+              )}
+
               {/* Order of Input: Step 1 (Supplier), Step 2 (Department with auto Division & Section), Step 3 (Multi-Branch Selection) */}
               <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Step 1: Supplier / Vendor */}
                   <div>
-                    <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center justify-between mb-1 gap-2">
                       <label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                         <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">1</span>
                         Supplier / Vendor *
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowQuickAddSupplier(prev => !prev)}
-                        className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline flex items-center gap-0.5"
-                      >
-                        <Plus className="w-3 h-3" />
-                        {showQuickAddSupplier ? 'Cancel' : 'New Vendor'}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <VoiceMicButton
+                          active={voiceListeningTarget === 'supplier'}
+                          onClick={() => handleTriggerVoice('supplier', 'supplier')}
+                          label="Voice"
+                          title="Speak Supplier name"
+                          disabled={voiceAvailability !== null && !voiceAvailability.supported}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowQuickAddSupplier(prev => !prev)}
+                          className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline flex items-center gap-0.5"
+                        >
+                          <Plus className="w-3 h-3" />
+                          {showQuickAddSupplier ? 'Cancel' : 'New Vendor'}
+                        </button>
+                      </div>
                     </div>
 
                     {showQuickAddSupplier ? (
@@ -1547,19 +1865,28 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
                   {/* Step 2: Department (Auto-inserts Division & Section!) */}
                   <div>
-                    <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center justify-between mb-1 gap-2">
                       <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                         <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">2</span>
                         Department * (Auto-Hierarchy)
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowQuickAddDept((prev) => !prev)}
-                        className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline flex items-center gap-0.5"
-                      >
-                        <Plus className="w-3 h-3" />
-                        {showQuickAddDept ? 'Cancel' : 'New Department'}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <VoiceMicButton
+                          active={voiceListeningTarget === 'department'}
+                          onClick={() => handleTriggerVoice('department', 'department')}
+                          label="Voice"
+                          title="Speak Department name"
+                          disabled={voiceAvailability !== null && !voiceAvailability.supported}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowQuickAddDept((prev) => !prev)}
+                          className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline flex items-center gap-0.5"
+                        >
+                          <Plus className="w-3 h-3" />
+                          {showQuickAddDept ? 'Cancel' : 'New Department'}
+                        </button>
+                      </div>
                     </div>
 
                     {showQuickAddDept ? (
@@ -1734,16 +2061,25 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               </span>
                             )}
                           </div>
-                          {lineItems.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => removeLineItem(idx)}
-                              className="p-1 text-slate-400 hover:text-rose-500 shrink-0"
-                              title="Remove product"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                          )}
+                          <div className="flex items-center gap-1.5">
+                            <VoiceMicButton
+                              active={voiceListeningTarget === `sizes:${idx}`}
+                              onClick={() => handleTriggerVoice(`sizes:${idx}`, 'sizes', idx)}
+                              label="Voice Size"
+                              title="Speak size range like 12 to 28 or S to XL"
+                              disabled={voiceAvailability !== null && !voiceAvailability.supported}
+                            />
+                            {lineItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => removeLineItem(idx)}
+                                className="p-1 text-slate-400 hover:text-rose-500 shrink-0"
+                                title="Remove product"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {/* 1. Starting Size & Ending Size FIRST (with native mobile select helper + free typing) */}
@@ -2892,6 +3228,40 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </button>
               </div>
 
+              {/* Voice Entry Bar right inside Post-Snap Modal */}
+              <VoiceAssistantBar
+                variant="snap"
+                isListening={
+                  voiceListeningTarget === 'snap_assistant' ||
+                  voiceListeningTarget === 'snap_colour' ||
+                  voiceListeningTarget === 'snap_set' ||
+                  voiceListeningTarget === 'snap_qty' ||
+                  voiceListeningTarget === 'snap_rate'
+                }
+                isOffline={isOfflineVoiceEnv}
+                availability={voiceAvailability}
+                partialTranscript={voicePartialTranscript}
+                listeningLabel={
+                  voiceListeningTarget === 'snap_colour'
+                    ? 'Speak Colour (e.g. Navy Blue or 2)...'
+                    : voiceListeningTarget === 'snap_set'
+                      ? 'Speak Set Option (e.g. 2 or Full Set)...'
+                      : voiceListeningTarget === 'snap_qty'
+                        ? 'Speak Quantity...'
+                        : voiceListeningTarget === 'snap_rate'
+                          ? 'Speak Cost Rate...'
+                          : 'Listening for Colour, Set, Rate...'
+                }
+                feedback={voiceFeedback}
+                onToggleListen={() =>
+                  handleTriggerVoice('snap_assistant', 'snap_assistant', snapOptionsModal.index)
+                }
+                onDismissFeedback={() => setVoiceFeedback(null)}
+                onOpenVoiceSettings={() => {
+                  openAndroidVoiceSettings().catch(() => {});
+                }}
+              />
+
               {/* Separate Photos Grid + Add Pic to SAME product */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -2968,9 +3338,20 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
               <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Colour <span className="text-slate-400 font-normal">(count or name)</span>
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Colour <span className="text-slate-400 font-normal">(count or name)</span>
+                    </label>
+                    <VoiceMicButton
+                      active={voiceListeningTarget === 'snap_colour'}
+                      onClick={() =>
+                        handleTriggerVoice('snap_colour', 'colour', snapOptionsModal.index)
+                      }
+                      label="Voice"
+                      title="Speak Colour name or count"
+                      disabled={voiceAvailability !== null && !voiceAvailability.supported}
+                    />
+                  </div>
                   <input
                     type="text"
                     placeholder="e.g. 2 or Navy Blue, Red"
@@ -2997,9 +3378,20 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Set Option
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Set Option
+                    </label>
+                    <VoiceMicButton
+                      active={voiceListeningTarget === 'snap_set'}
+                      onClick={() =>
+                        handleTriggerVoice('snap_set', 'set', snapOptionsModal.index)
+                      }
+                      label="Voice"
+                      title="Speak Set option (e.g. 2 or Full Set)"
+                      disabled={voiceAvailability !== null && !voiceAvailability.supported}
+                    />
+                  </div>
                   <input
                     type="text"
                     placeholder="e.g. 2 or Full Set, 4 Pcs"
@@ -3031,21 +3423,31 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       <label className="block text-xs font-semibold text-slate-700">
                         {isPoTextile ? 'MTR' : 'Qty'}
                       </label>
-                      {snapOptionsModal.isManualQty && modalAutoQty && (
-                        <button
-                          type="button"
+                      <div className="flex items-center gap-1.5">
+                        {snapOptionsModal.isManualQty && modalAutoQty && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSnapOptionsModal((prev) =>
+                                prev
+                                  ? { ...prev, qty: String(modalAutoQty.totalQty), isManualQty: false }
+                                  : null
+                              )
+                            }
+                            className="text-[10px] font-bold text-indigo-600 hover:underline"
+                          >
+                            Auto: {modalAutoQty.totalQty}
+                          </button>
+                        )}
+                        <VoiceMicButton
+                          active={voiceListeningTarget === 'snap_qty'}
                           onClick={() =>
-                            setSnapOptionsModal((prev) =>
-                              prev
-                                ? { ...prev, qty: String(modalAutoQty.totalQty), isManualQty: false }
-                                : null
-                            )
+                            handleTriggerVoice('snap_qty', 'qty', snapOptionsModal.index)
                           }
-                          className="text-[10px] font-bold text-indigo-600 hover:underline"
-                        >
-                          Auto: {modalAutoQty.totalQty}
-                        </button>
-                      )}
+                          title="Speak quantity"
+                          disabled={voiceAvailability !== null && !voiceAvailability.supported}
+                        />
+                      </div>
                     </div>
                     <input
                       type="number"
@@ -3064,9 +3466,19 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Rate (₹)
-                    </label>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Rate (₹)
+                      </label>
+                      <VoiceMicButton
+                        active={voiceListeningTarget === 'snap_rate'}
+                        onClick={() =>
+                          handleTriggerVoice('snap_rate', 'rate', snapOptionsModal.index)
+                        }
+                        title="Speak cost rate"
+                        disabled={voiceAvailability !== null && !voiceAvailability.supported}
+                      />
+                    </div>
                     <input
                       type="number"
                       inputMode="decimal"
