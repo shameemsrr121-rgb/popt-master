@@ -10,8 +10,8 @@ export interface User {
   show_inventory: boolean;
   show_supplier: boolean;
   show_report: boolean;
-  show_margin: boolean;
-  show_google_sheets: boolean;
+  show_margin?: boolean;
+  show_google_sheets?: boolean;
   show_admin_panel: boolean;
 }
 
@@ -41,42 +41,9 @@ export interface Supplier {
   payment_terms: string;
   rating: number;
   category: string;
-  default_margin_percent: number;
+  default_margin_percent?: number;
   gst_number: string;
   is_active: boolean;
-}
-
-export interface Location {
-  id: number;
-  code: string;
-  name: string;
-  address: string;
-  type: string;
-  is_active: boolean;
-}
-
-export interface InventoryItem {
-  id: number;
-  sku: string;
-  name: string;
-  category: string;
-  type?: 'Textile' | 'Readymade';
-  unit: string;
-  unit_cost: number;
-  standard_selling_price: number;
-  current_stock: number;
-  min_reorder_level: number;
-  default_supplier_id?: number | null;
-  division: string;
-  section: string;
-  department: string;
-  category1: string; // Brand
-  category2: string; // Season
-  category3: string; // Fabric
-  category4: string; // Fit
-  category5: string; // Size
-  category6: string; // Color
-  photo_uri?: string | null;
 }
 
 export interface StoreHierarchyItem {
@@ -90,15 +57,14 @@ export interface StoreHierarchyItem {
 export interface PurchaseOrderItem {
   id?: number;
   po_id?: number;
-  inventory_item_id?: number | null;
   item_sku: string;
   item_name: string;
   quantity_ordered: number;
   quantity_received: number;
   unit_price: number;
-  tax_percent: number;
+  tax_percent?: number;
   taxable_amount: number;
-  tax_amount: number;
+  tax_amount?: number;
   total_price: number;
   photo_uri?: string | null;
   location: string;
@@ -117,11 +83,11 @@ export interface PurchaseOrder {
   supplier_id: number;
   supplier_name: string;
   order_date_millis: number;
-  expected_delivery_date_millis: number;
-  payment_terms: string;
+  expected_delivery_date_millis?: number;
+  payment_terms?: string;
   status: 'DRAFT' | 'ISSUED' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
   subtotal: number;
-  tax_amount: number;
+  tax_amount?: number;
   total_amount: number;
   notes: string;
   photo_uri?: string | null;
@@ -137,4 +103,3 @@ export interface PurchaseOrder {
   offline_local_id?: string;
   offline_sync_error?: string | null;
 }
-

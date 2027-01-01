@@ -113,7 +113,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const fetchUsers = async () => {
     const { data } = await supabase
       .from('users')
-      .select('id, username, full_name, role, is_admin, can_delete_po, show_procurement, show_inventory, show_supplier, show_report, show_margin, show_google_sheets, show_admin_panel, created_at, updated_at')
+      .select('id, username, full_name, role, is_admin, can_delete_po, show_procurement, show_inventory, show_supplier, show_report, show_admin_panel, created_at, updated_at')
       .order('id', { ascending: true });
     setUsersList(data || []);
   };
@@ -231,8 +231,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         show_inventory: modInventory,
         show_supplier: modInventory,
         show_report: modReport,
-        show_margin: false,
-        show_google_sheets: false,
         show_admin_panel: isAdminRole || modAdminPanel,
       });
 

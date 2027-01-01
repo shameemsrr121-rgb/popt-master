@@ -5,12 +5,10 @@ import { supabase } from './supabase';
 
 const BACKUP_TABLES = [
   'company_profile',
-  'locations',
   'suppliers',
-  'inventory',
+  'store_hierarchy',
   'purchase_orders',
-  'po_items',
-  'store_hierarchy'
+  'po_items'
 ] as const;
 
 export interface BackupResult {

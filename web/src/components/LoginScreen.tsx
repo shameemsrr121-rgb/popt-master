@@ -108,7 +108,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             P
           </div>
           <h1 className="text-2xl font-black text-white tracking-tight">POPT Master</h1>
-          <p className="text-xs text-slate-400 mt-1">Purchase Order Master, Inventory &amp; Receiving</p>
+          <p className="text-xs text-slate-400 mt-1">Purchase Order Master &amp; Store</p>
         </div>
 
         {errorMessage && (
@@ -172,7 +172,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             disabled={isLoading}
             className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center gap-2 mt-2 disabled:opacity-50"
           >
-            {isLoading ? 'Signing In...' : 'Sign In to Dashboard'}
+            {isLoading ? 'Signing In...' : 'Sign In'}
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>

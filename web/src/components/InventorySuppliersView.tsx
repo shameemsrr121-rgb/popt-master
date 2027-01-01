@@ -22,8 +22,8 @@ import {
   Download
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
-import { InventoryItem, Supplier, User, StoreHierarchyItem } from '../types';
-import { supabase, uploadPoAttachment, fileToOptimizedDataUrl } from '../lib/supabase';
+import { Supplier, User, StoreHierarchyItem } from '../types';
+import { supabase } from '../lib/supabase';
 import type { SupplierImportPreview } from '../lib/excelImport';
 import { 
   getStoreHierarchy, 
@@ -32,14 +32,12 @@ import {
 } from '../lib/storeHierarchy';
 
 interface InventorySuppliersViewProps {
-  inventory: InventoryItem[];
   suppliers: Supplier[];
   onRefresh: () => void;
   currentUser?: User | null;
 }
 
 export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
-  inventory,
   suppliers,
   onRefresh,
   currentUser
@@ -54,7 +52,6 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
   const [loadingHierarchy, setLoadingHierarchy] = useState(false);
 
   // Modals
-  const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [isAddSupplierOpen, setIsAddSupplierOpen] = useState(false);
   const [isAddHierarchyOpen, setIsAddHierarchyOpen] = useState(false);
   const [deletingSupplierId, setDeletingSupplierId] = useState<number | null>(null);

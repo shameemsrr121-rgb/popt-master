@@ -1,6 +1,5 @@
 import {
   CompanyProfile,
-  InventoryItem,
   PurchaseOrder,
   Supplier,
 } from '../types';
@@ -10,7 +9,6 @@ export interface AppDataSnapshot {
   companyProfile: CompanyProfile | null;
   orders: PurchaseOrder[];
   suppliers: Supplier[];
-  inventory: InventoryItem[];
   updatedAt: number;
 }
 
@@ -54,7 +52,6 @@ export function readAppCache(userId?: number | null): AppDataSnapshot | null {
       companyProfile: parsed.companyProfile ?? null,
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       suppliers: Array.isArray(parsed.suppliers) ? parsed.suppliers : [],
-      inventory: Array.isArray(parsed.inventory) ? parsed.inventory : [],
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
     };
     memorySnapshots.set(userId, snap);
@@ -81,13 +78,6 @@ export function writeAppCache(userId: number | undefined | null, partial: Partia
           : existing?.orders ?? [],
       suppliers:
         partial.suppliers !== undefined ? partial.suppliers : existing?.suppliers ?? [],
-      inventory:
-        partial.inventory !== undefined
-          ? partial.inventory.map((item) => ({
-              ...item,
-              photo_uri: stripInlinePhoto(item.photo_uri),
-            }))
-          : existing?.inventory ?? [],
       updatedAt: Date.now(),
     };
     memorySnapshots.set(userId, next);

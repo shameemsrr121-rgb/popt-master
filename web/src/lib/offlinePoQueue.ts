@@ -3,7 +3,6 @@ import { supabase, uploadPoAttachment } from './supabase';
 import { parsePhotoList, serializePhotoList } from './photoList';
 
 export interface OfflinePurchaseOrderItemDraft {
-  inventory_item_id: number | null;
   item_sku: string;
   item_name: string;
   quantity_ordered: number;
@@ -208,7 +207,6 @@ export function pendingToPurchaseOrder(entry: PendingOfflinePO): PurchaseOrder {
   const mappedItems: PurchaseOrderItem[] = draft.items.map((item, idx) => ({
     id: negId * 100 - (idx + 1),
     po_id: negId,
-    inventory_item_id: item.inventory_item_id,
     item_sku: item.item_sku,
     item_name: item.item_name,
     quantity_ordered: item.quantity_ordered,
@@ -359,7 +357,6 @@ async function allocateAndInsertHeader(
       payment_terms: '',
       status: 'ISSUED',
       subtotal: draft.subtotal,
-      tax_amount: 0,
       total_amount: draft.total_amount,
       notes: draft.notes,
       photo_uri: null,
@@ -443,15 +440,12 @@ async function publishDraftOrResume(
   // 3. Insert line items linked to poId
   const itemsToInsert = draft.items.map((item, idx) => ({
     po_id: poId,
-    inventory_item_id: item.inventory_item_id || null,
     item_sku: item.item_sku || `ITEM-${idx + 1}`,
     item_name: item.item_name || '',
     quantity_ordered: item.quantity_ordered,
     quantity_received: 0,
     unit_price: item.unit_price,
-    tax_percent: 0,
     taxable_amount: item.taxable_amount,
-    tax_amount: 0,
     total_price: item.taxable_amount,
     photo_uri: resolvedPhotos[idx] ?? item.photo_uri ?? null,
     location: item.location,

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  LayoutDashboard, 
   FileText, 
   Truck, 
   FolderTree,
@@ -101,10 +100,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const canInstallApp = !isInstalled && (isAdmin || currentUser?.show_admin_panel === true);
 
   const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, visible: true },
     {
       id: 'orders',
-      label: 'Purchase Orders',
+      label: 'PO',
       icon: FileText,
       badge: openPOCount,
       visible: isAdmin || currentUser?.show_procurement === true,
@@ -118,7 +116,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'inventory',
-      label: 'Store Hierarchy & Vendors',
+      label: 'Store',
       icon: FolderTree,
       visible: isAdmin || currentUser?.show_inventory === true,
     },

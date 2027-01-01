@@ -12,16 +12,12 @@ import {
   User, 
   CompanyProfile, 
   Supplier, 
-  InventoryItem, 
   PurchaseOrder
 } from './types';
 import { Navbar } from './components/Navbar';
-import { DashboardView } from './components/DashboardView';
+import { PurchaseOrdersView } from './components/PurchaseOrdersView';
 import { LoginScreen } from './components/LoginScreen';
 
-const PurchaseOrdersView = lazy(() =>
-  import('./components/PurchaseOrdersView').then((m) => ({ default: m.PurchaseOrdersView }))
-);
 const DeliveriesView = lazy(() =>
   import('./components/DeliveriesView').then((m) => ({ default: m.DeliveriesView }))
 );
@@ -50,13 +46,12 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(getSavedUser);
   const initialCache = useMemo(() => readAppCache(currentUser?.id), []);
 
-  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [currentTab, setCurrentTab] = useState<string>('orders');
   const [companyProfile, setCompanyProfile] = useState<CompanyProfile | null>(
     () => initialCache?.companyProfile ?? null
   );
   const [orders, setOrders] = useState<PurchaseOrder[]>(() => initialCache?.orders ?? []);
   const [suppliers, setSuppliers] = useState<Supplier[]>(() => initialCache?.suppliers ?? []);
-  const [inventory, setInventory] = useState<InventoryItem[]>(() => initialCache?.inventory ?? []);
   const [isLoading, setIsLoading] = useState<boolean>(
     () => !(initialCache && initialCache.updatedAt > 0)
   );
@@ -89,7 +84,7 @@ export function App() {
     }
     const { data: ordersData } = await supabase
       .from('purchase_orders')
-      .select('id, po_number, supplier_id, supplier_name, order_date_millis, expected_delivery_date_millis, payment_terms, status, subtotal, tax_amount, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, inventory_item_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, tax_percent, taxable_amount, tax_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
+      .select('id, po_number, supplier_id, supplier_name, order_date_millis, status, subtotal, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, taxable_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
       .order('id', { ascending: false })
       .limit(INITIAL_PO_LIMIT);
     if (ordersData) {
@@ -110,7 +105,7 @@ export function App() {
     try {
       const { data: olderData } = await supabase
         .from('purchase_orders')
-        .select('id, po_number, supplier_id, supplier_name, order_date_millis, expected_delivery_date_millis, payment_terms, status, subtotal, tax_amount, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, inventory_item_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, tax_percent, taxable_amount, tax_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
+        .select('id, po_number, supplier_id, supplier_name, order_date_millis, status, subtotal, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, taxable_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
         .lt('id', minId)
         .order('id', { ascending: false })
         .limit(INITIAL_PO_LIMIT);
@@ -162,19 +157,6 @@ export function App() {
     }
   }, [fetchOrdersOnly, refreshPendingQueue]);
 
-  const fetchInventoryOnly = useCallback(async () => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    const { data: inventoryData } = await supabase
-      .from('inventory')
-      .select('id, sku, name, category, unit, unit_cost, standard_selling_price, current_stock, min_reorder_level, default_supplier_id, division, section, department, category1, category2, category3, category4, category5, category6')
-      .order('name')
-      .limit(1000);
-    if (inventoryData) {
-      setInventory(inventoryData);
-      writeAppCache(userIdRef.current, { inventory: inventoryData });
-    }
-  }, []);
-
   const handleSupplierCreated = useCallback((newSupplier: Supplier) => {
     setSuppliers((prev) => {
       if (prev.some((s) => Number(s.id) === Number(newSupplier.id))) {
@@ -203,7 +185,7 @@ export function App() {
 
       const ordersPromise = supabase
         .from('purchase_orders')
-        .select('id, po_number, supplier_id, supplier_name, order_date_millis, expected_delivery_date_millis, payment_terms, status, subtotal, tax_amount, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, inventory_item_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, tax_percent, taxable_amount, tax_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
+        .select('id, po_number, supplier_id, supplier_name, order_date_millis, status, subtotal, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, taxable_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
         .order('id', { ascending: false })
         .limit(INITIAL_PO_LIMIT)
         .then(({ data }) => {
@@ -217,7 +199,7 @@ export function App() {
 
       const suppliersPromise = supabase
         .from('suppliers')
-        .select('id, code, name, contact_person, phone, email, address, payment_terms, rating, category, default_margin_percent, gst_number, is_active')
+        .select('id, code, name, contact_person, phone, email, address, payment_terms, rating, category, gst_number, is_active')
         .order('name')
         .then(({ data }) => {
           if (data) {
@@ -244,13 +226,12 @@ export function App() {
   const handleLogout = useCallback(() => {
     clearAppCache(userIdRef.current);
     setCurrentUser(null);
-    setCurrentTab('dashboard');
+    setCurrentTab('orders');
     setIsCreatePOOpen(false);
     setSelectedPOForView(null);
     setCompanyProfile(null);
     setOrders([]);
     setSuppliers([]);
-    setInventory([]);
     setIsLoading(true);
     localStorage.removeItem('popt_user_session');
     sessionStorage.removeItem('popt_user_session');
@@ -267,7 +248,6 @@ export function App() {
         if (cached.companyProfile) setCompanyProfile(cached.companyProfile);
         if (cached.orders.length > 0) setOrders(cached.orders);
         if (cached.suppliers.length > 0) setSuppliers(cached.suppliers);
-        if (cached.inventory.length > 0) setInventory(cached.inventory);
         setIsLoading(false);
       }
     }
@@ -275,7 +255,7 @@ export function App() {
     // Re-sync currentUser role & permissions from Supabase on startup/user change
     supabase
       .from('users')
-      .select('id, username, full_name, role, is_admin, can_delete_po, show_procurement, show_inventory, show_supplier, show_report, show_margin, show_google_sheets, show_admin_panel')
+      .select('id, username, full_name, role, is_admin, can_delete_po, show_procurement, show_inventory, show_supplier, show_report, show_admin_panel')
       .eq('id', currentUserId)
       .maybeSingle()
       .then(({ data, error }) => {
@@ -319,22 +299,7 @@ export function App() {
     window.addEventListener('offline', handleOffline);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    // Warm up the most-used lazy tab chunk during browser idle time
-    const idleWin = window as unknown as {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    const hasIdleCallback =
-      typeof idleWin.requestIdleCallback === 'function' &&
-      typeof idleWin.cancelIdleCallback === 'function';
-    const prefetchPO = () => {
-      import('./components/PurchaseOrdersView').catch(() => {});
-    };
-    const idleId = hasIdleCallback
-      ? idleWin.requestIdleCallback!(prefetchPO, { timeout: 2000 })
-      : window.setTimeout(prefetchPO, 800);
-
-    const scheduleTargetedRefresh = (key: 'po' | 'inv' | 'tax', runner: () => Promise<void>) => {
+    const scheduleTargetedRefresh = (key: 'po', runner: () => Promise<void>) => {
       const existing = refreshTimersRef.current[key];
       if (existing !== undefined) {
         window.clearTimeout(existing);
@@ -344,7 +309,7 @@ export function App() {
       }, 300);
     };
 
-    // Targeted Realtime subscription for Purchase Orders (reduces unnecessary background DB traffic)
+    // Targeted Realtime subscription for Purchase Orders
     const channel = supabase
       .channel('schema-db-changes')
       .on(
@@ -355,11 +320,6 @@ export function App() {
       .subscribe();
 
     return () => {
-      if (hasIdleCallback) {
-        idleWin.cancelIdleCallback!(idleId);
-      } else {
-        window.clearTimeout(idleId);
-      }
       Object.values(refreshTimersRef.current).forEach((timerId) => {
         if (timerId !== undefined) window.clearTimeout(timerId);
       });
@@ -369,7 +329,7 @@ export function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       supabase.removeChannel(channel);
     };
-  }, [currentUserId, fetchData, fetchOrdersOnly, fetchInventoryOnly, handleLogout, refreshPendingQueue, runOfflineSync]);
+  }, [currentUserId, fetchData, fetchOrdersOnly, handleLogout, refreshPendingQueue, runOfflineSync]);
 
   const handleLoginSuccess = (user: User, rememberMe = true) => {
     setCurrentUser(user);
@@ -382,10 +342,9 @@ export function App() {
     }
   };
 
-  // Tab permission guard — redirect to dashboard if user lacks access
+  // Tab permission guard — redirect to first permitted tab among PO, Deliveries, Store, Reports, Settings
   const isAdmin = currentUser?.is_admin === true;
   const tabPermissions: Record<string, boolean> = {
-    dashboard: true,
     orders: isAdmin || !!currentUser?.show_procurement,
     deliveries: isAdmin || !!currentUser?.show_procurement,
     inventory: isAdmin || !!currentUser?.show_inventory,
@@ -394,13 +353,13 @@ export function App() {
   };
 
   useEffect(() => {
-    if (currentUser && currentTab && tabPermissions[currentTab] === false) {
-      setCurrentTab('dashboard');
+    if (currentUser && currentTab && !tabPermissions[currentTab]) {
+      const firstPermitted =
+        ['orders', 'deliveries', 'inventory', 'reports', 'settings'].find((t) => tabPermissions[t]) ||
+        'orders';
+      setCurrentTab(firstPermitted);
     }
-    if (currentUser && currentTab === 'inventory' && inventory.length === 0) {
-      void fetchInventoryOnly();
-    }
-  }, [currentTab, currentUser, inventory.length, fetchInventoryOnly]);
+  }, [currentTab, currentUser]);
 
   const offlineAsPurchaseOrders = useMemo(
     () => pendingOfflinePOs.map(pendingToPurchaseOrder),
@@ -500,34 +459,10 @@ export function App() {
       )}
 
       <main className="flex-1 w-full max-w-[1920px] mx-auto px-3 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 py-5 sm:py-6 overflow-x-hidden">
-        {currentTab === 'dashboard' && (
-          <DashboardView
-            orders={mergedOrders}
-            isLoading={isLoading}
-            onOpenCreatePO={() => {
-              setCurrentTab('orders');
-              setIsCreatePOOpen(true);
-            }}
-            onNavigateToTab={(tab) => setCurrentTab(tab)}
-            onViewPO={(po) => {
-              setSelectedPOForView(po);
-              setCurrentTab('orders');
-            }}
-          />
-        )}
-
-        <Suspense
-          fallback={
-            <div className="flex items-center justify-center py-16 text-sm font-medium text-slate-500">
-              Loading...
-            </div>
-          }
-        >
         {currentTab === 'orders' && (
           <PurchaseOrdersView
             orders={mergedOrders}
             suppliers={suppliers}
-            inventory={inventory}
             companyProfile={companyProfile}
             currentUser={currentUser}
             onRefresh={fetchData}
@@ -544,6 +479,13 @@ export function App() {
           />
         )}
 
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-16 text-sm font-medium text-slate-500">
+              Loading...
+            </div>
+          }
+        >
         {currentTab === 'deliveries' && (
           <DeliveriesView
             orders={orders}
@@ -554,12 +496,8 @@ export function App() {
 
         {currentTab === 'inventory' && (
           <InventorySuppliersView
-            inventory={inventory}
             suppliers={suppliers}
-            onRefresh={() => {
-              void fetchInventoryOnly();
-              void fetchData();
-            }}
+            onRefresh={fetchData}
             currentUser={currentUser}
           />
         )}

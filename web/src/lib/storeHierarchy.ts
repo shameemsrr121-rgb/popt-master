@@ -1,4 +1,4 @@
-import { InventoryItem, StoreHierarchyItem } from '../types';
+import { StoreHierarchyItem } from '../types';
 import { supabase } from './supabase';
 
 const HIERARCHY_STORAGE_KEY = 'popt_store_hierarchy';
@@ -10,8 +10,7 @@ const HIERARCHY_STORAGE_KEY = 'popt_store_hierarchy';
 export function isTextileDepartment(
   department?: string | null,
   division?: string | null,
-  hierarchyList?: StoreHierarchyItem[],
-  inventory?: InventoryItem[]
+  hierarchyList?: StoreHierarchyItem[]
 ): boolean {
   const dept = (department || '').trim().toLowerCase();
   const div = (division || '').trim().toLowerCase();
@@ -32,17 +31,6 @@ export function isTextileDepartment(
       if (matchDiv === 'sarees' || matchDiv === 'saree') return false;
       if (match.type === 'Textile') return true;
       if (matchDiv.includes('textile')) return true;
-      return false;
-    }
-  }
-
-  if (dept && inventory && inventory.length > 0) {
-    const invMatch = inventory.find((i) => (i.department || '').trim().toLowerCase() === dept);
-    if (invMatch) {
-      const invDiv = (invMatch.division || '').trim().toLowerCase();
-      if (invDiv === 'sarees' || invDiv === 'saree') return false;
-      if (invMatch.type === 'Textile' || invMatch.category === 'Textile') return true;
-      if (invDiv.includes('textile')) return true;
       return false;
     }
   }
@@ -168,46 +156,6 @@ export async function getStoreHierarchy(): Promise<StoreHierarchyItem[]> {
   if (isOffline) {
     return list;
   }
-
-  // 3. Query existing inventory to discover any custom divisions/sections/departments created by users
-  try {
-    const { data: invData } = await supabase
-      .from('inventory')
-      .select('division, section, department, category')
-      .limit(1000);
-    if (invData && Array.isArray(invData)) {
-      let updated = false;
-      const existingKeys = new Set(
-        list.map(item => `${item.division.toLowerCase()}|${item.section.toLowerCase()}|${item.department.toLowerCase()}`)
-      );
-
-      for (const inv of invData) {
-        if (inv.division && inv.section && inv.department) {
-          const div = String(inv.division).trim();
-          const sec = String(inv.section).trim();
-          const dept = String(inv.department).trim();
-          if (dept.toLowerCase() === 'general') continue;
-          const key = `${div.toLowerCase()}|${sec.toLowerCase()}|${dept.toLowerCase()}`;
-
-          if (!existingKeys.has(key)) {
-            const taxType = (inv.category === 'Textile' || div.toLowerCase().includes('textile') || dept.toLowerCase().includes('fabric'))
-              ? 'Textile'
-              : 'Readymade';
-
-            list.push({
-              id: `inv-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-              division: div,
-              section: sec,
-              department: dept,
-              type: taxType,
-            });
-            existingKeys.add(key);
-            updated = true;
-          }
-        }
-      }
-    }
-  } catch {}
 
   // Store clean state back to localStorage
   try {

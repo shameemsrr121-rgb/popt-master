@@ -23,7 +23,7 @@ import {
   Layers,
   RefreshCw
 } from 'lucide-react';
-import { PurchaseOrder, PurchaseOrderItem, Supplier, Location, InventoryItem, CompanyProfile, User, StoreHierarchyItem } from '../types';
+import { PurchaseOrder, PurchaseOrderItem, Supplier, CompanyProfile, User, StoreHierarchyItem } from '../types';
 import { supabase, uploadPoAttachment, fileToOptimizedDataUrl, deletePoAttachmentsFromStorage } from '../lib/supabase';
 import { sharePurchaseOrderOnWhatsApp } from '../lib/whatsappShare';
 import { getStoreHierarchy, getCachedStoreHierarchy, saveStoreHierarchyItem, isTextileDepartment, formatQtyValue } from '../lib/storeHierarchy';
@@ -42,9 +42,6 @@ import { APP_VERSION } from '../lib/appVersion';
 interface PurchaseOrdersViewProps {
   orders: PurchaseOrder[];
   suppliers: Supplier[];
-  // Unused props kept optional for compatibility
-  locations?: Location[];
-  inventory: InventoryItem[];
   companyProfile: CompanyProfile | null;
   currentUser: User | null;
   onRefresh: () => void;
@@ -92,8 +89,6 @@ function pushStoredRecent(key: string, value: string, maxItems = 4): string[] {
 export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   orders,
   suppliers,
-  locations: _locations,
-  inventory,
   companyProfile,
   currentUser,
   onRefresh,
@@ -145,8 +140,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [autoSection, setAutoSection] = useState('');
 
   const isPoTextile = useMemo(
-    () => isTextileDepartment(selectedDepartment, autoDivision, hierarchyList, inventory),
-    [selectedDepartment, autoDivision, hierarchyList, inventory]
+    () => isTextileDepartment(selectedDepartment, autoDivision, hierarchyList),
+    [selectedDepartment, autoDivision, hierarchyList]
   );
 
   // Quick Add Department states
@@ -415,20 +410,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     const trimmedDept = deptName.trim().toLowerCase();
     
     // Look up in hierarchy
-    let match = hierarchyList.find(h => h.department.trim().toLowerCase() === trimmedDept);
-    
-    // Fallback: look up in inventory
-    if (!match) {
-      const invMatch = inventory.find(i => (i.department || '').trim().toLowerCase() === trimmedDept);
-      if (invMatch) {
-        match = {
-          department: invMatch.department,
-          division: invMatch.division || 'Readymade',
-          section: invMatch.section || '',
-          type: invMatch.type || (invMatch.category === 'Textile' ? 'Textile' : 'Readymade')
-        };
-      }
-    }
+    const match = hierarchyList.find(h => h.department.trim().toLowerCase() === trimmedDept);
 
     if (match) {
       setAutoDivision(match.division);
@@ -770,26 +752,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     });
   };
 
-  const handleSelectInventoryItem = (index: number, invItem: InventoryItem) => {
-    const unitPrice = invItem.unit_cost || 0;
-
-    updateLineItem(index, {
-      inventory_item_id: invItem.id,
-      item_sku: invItem.sku || `ITEM-${String(index + 1).padStart(3, '0')}`,
-      item_name: invItem.name,
-      unit_price: unitPrice,
-      tax_percent: 0,
-      photo_uri: invItem.photo_uri || undefined,
-      division: invItem.division || 'Readymade',
-      section: invItem.section || '',
-      department: invItem.department || '',
-      c1_brand: invItem.category1 || '',
-      c2_size: invItem.category5 || '',
-      c3_design: invItem.category4 || '',
-      c4_colour: invItem.category6 || ''
-    });
-  };
-
   const removeLineItem = (index: number) => {
     if (lineItemsRef.current.length > 1) {
       setLineItemsSynced((prev) => prev.filter((_, i) => i !== index));
@@ -994,7 +956,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         section: autoSection || 'Main Store',
         created_by: currentUser?.full_name || currentUser?.username || 'Web Portal',
         items: activeItems.map((item, idx) => ({
-          inventory_item_id: item.inventory_item_id || null,
           item_sku: item.item_sku || `ITEM-${idx + 1}`,
           item_name: item.c3_design?.trim() || '',
           quantity_ordered: item.quantity_ordered,
@@ -2688,8 +2649,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     const rowIsTextile = isTextileDepartment(
                       item.department || selectedPOForView.department,
                       item.division || selectedPOForView.division,
-                      hierarchyList,
-                      inventory
+                      hierarchyList
                     );
                     const designLabel =
                       item.c3_design?.trim() ||
@@ -2866,15 +2826,13 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                         isTextileDepartment(
                           it.department || selectedPOForView.department,
                           it.division || selectedPOForView.division,
-                          hierarchyList,
-                          inventory
+                          hierarchyList
                         )
                       )
                     : isTextileDepartment(
                         selectedPOForView.department,
                         selectedPOForView.division,
-                        hierarchyList,
-                        inventory
+                        hierarchyList
                       );
                 const viewTotalQty = viewItems.reduce(
                   (sum, it) => sum + (Number(it.quantity_ordered) || 0),
