@@ -132,6 +132,9 @@ export async function checkVoiceSupport(): Promise<VoiceAvailabilityInfo> {
         status.state === 'denied'
       ) {
         permissionState = status.state;
+        if (status.state === 'granted') {
+          webMicGrantedInSession = true;
+        }
       }
     } catch {
       // Some browsers (e.g. Safari/Firefox) do not support permissions.query('microphone')
@@ -329,27 +332,43 @@ export async function captureVoiceCommand(options?: {
     }
   }
 
-  // Prompt the user for microphone permission cleanly via getUserMedia when not yet granted
+  // Prompt the user for microphone permission cleanly via getUserMedia only if not already granted
   if (
     !webMicGrantedInSession &&
     typeof navigator !== 'undefined' &&
     typeof navigator.mediaDevices?.getUserMedia === 'function'
   ) {
-    const permResult = await requestMicrophonePermission();
-    if (permResult === 'no_device') {
-      const err: VoiceCaptureError = {
-        code: 'NO_MICROPHONE',
-        message: 'No microphone was detected on this device.',
-      };
-      throw err;
+    let alreadyGranted = false;
+    if (navigator.permissions?.query) {
+      try {
+        const perm = await navigator.permissions.query({
+          name: 'microphone' as PermissionName,
+        });
+        if (perm.state === 'granted') {
+          webMicGrantedInSession = true;
+          alreadyGranted = true;
+        }
+      } catch {
+        // Permissions API unsupported; fall through to getUserMedia
+      }
     }
-    if (permResult === 'denied') {
-      const err: VoiceCaptureError = {
-        code: 'PERMISSION_DENIED',
-        message:
-          'Microphone permission is blocked. Click the tune/lock icon next to the site URL, set Microphone to Allow, reload, and tap Allow when prompted.',
-      };
-      throw err;
+    if (!alreadyGranted) {
+      const permResult = await requestMicrophonePermission();
+      if (permResult === 'no_device') {
+        const err: VoiceCaptureError = {
+          code: 'NO_MICROPHONE',
+          message: 'No microphone was detected on this device.',
+        };
+        throw err;
+      }
+      if (permResult === 'denied') {
+        const err: VoiceCaptureError = {
+          code: 'PERMISSION_DENIED',
+          message:
+            'Microphone permission is blocked. Click the tune/lock icon next to the site URL, set Microphone to Allow, reload, and tap Allow when prompted.',
+        };
+        throw err;
+      }
     }
   }
 

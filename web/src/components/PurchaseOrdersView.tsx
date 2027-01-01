@@ -945,6 +945,63 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       }
 
       if (!parsed1.supplierMatch) {
+        if (parsed1.departmentMatch && !supplierIdRef.current) {
+          setVoiceFeedback({
+            type: 'success',
+            message: `Selected Dept: ${parsed1.departmentMatch.value} — Now speak Supplier name...`,
+            transcript: firstResult.transcript,
+            supplierChoices: parsed1.supplierCandidates,
+            departmentChoices: parsed1.departmentCandidates,
+          });
+          setVoicePartialTranscript('');
+
+          await new Promise((resolve) => setTimeout(resolve, 260));
+          if (voiceFlowSeqRef.current !== flowToken) return;
+
+          setVoiceListeningTarget('supplier');
+          const supResult = await captureVoiceCommand({
+            language: 'en-IN',
+            preferOffline: true,
+            onPartial: (partial) => setVoicePartialTranscript(partial),
+            onStateChange: (status) => {
+              if (status === 'idle') {
+                setVoiceListeningTarget((prev) => (prev === 'supplier' ? null : prev));
+              }
+            },
+          });
+
+          if (voiceFlowSeqRef.current !== flowToken) return;
+
+          const parsedSup = parsePoVoiceCommand(
+            supResult.transcript,
+            mergedSuppliersRef.current,
+            departmentOptionsRef.current,
+            'supplier',
+            supResult.matches.slice(1)
+          );
+
+          if (parsedSup.supplierMatch) {
+            setShowQuickAddSupplier(false);
+            setSupplierId(parsedSup.supplierMatch.value.id);
+            setVoiceFeedback({
+              type: 'success',
+              message: `Supplier: ${parsedSup.supplierMatch.value.name} · Dept: ${parsed1.departmentMatch.value}`,
+              transcript: `${firstResult.transcript} → ${supResult.transcript}`,
+              supplierChoices: parsedSup.supplierCandidates,
+              departmentChoices: parsed1.departmentCandidates,
+            });
+          } else {
+            setVoiceFeedback({
+              type: 'info',
+              message: `Selected Dept: ${parsed1.departmentMatch.value} · Could not match Supplier "${supResult.transcript}". Pick below or tap Voice again.`,
+              transcript: supResult.transcript,
+              supplierChoices: parsedSup.supplierCandidates,
+              departmentChoices: parsed1.departmentCandidates,
+            });
+          }
+          return;
+        }
+
         setVoiceFeedback({
           type: 'info',
           message:
@@ -1949,7 +2006,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   activeStepLabel={
                     supplierId && !selectedDepartment.trim()
                       ? 'Voice: Speak Dept'
-                      : 'Voice: Supplier → Dept'
+                      : !supplierId && selectedDepartment.trim()
+                        ? 'Voice: Speak Supplier'
+                        : 'Voice: Supplier → Dept'
                   }
                   feedback={voiceFeedback}
                   selectedSupplierId={supplierId}

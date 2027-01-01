@@ -178,6 +178,7 @@ function phoneticNormalize(value: string): string {
   return normalizeText(value)
     .replace(/\b(shri|shree|sree|sri)\b/g, 'sri')
     .replace(/\b(lakshmi|laxmi|lakxmi)\b/g, 'laksmi')
+    .replace(/\b(pyjama|pijama|pajama)\b/g, 'pajama')
     .replace(/\b(sarees?|saarees?|saris?)\b/g, 'sari')
     .replace(/\b(churidhars?|churidars?|chudidhars?|sudithars?)\b/g, 'suridar')
     .replace(/\b(t\s*shirts?|tees?)\b/g, 'tshirt')
@@ -288,7 +289,7 @@ function scoreStringMatch(queryRaw: string, targetRaw: string, extraRaw = ''): n
   return Math.max(wholeSim * 0.9, phonSim * 0.92, tokenScore * 0.78 + targetCoverage * 0.22);
 }
 
-const SUPPLIER_NOISE_WORDS = /\b(select|choose|pick|find|set|open|supplier|vendor|party|company|name)\b/gi;
+const SUPPLIER_NOISE_WORDS = /\b(select|choose|pick|find|set|open|supplier|suppliers|supply|supplies|vendor|party|company|name)\b/gi;
 const DEPT_NOISE_WORDS = /\b(select|choose|pick|find|set|open|department|dept|category|section)\b/gi;
 
 export function matchBestSupplier(
@@ -530,18 +531,27 @@ function normalizeNaturalPhraseOrder(transcript: string): string {
     );
 }
 
-function extractKeywordSections(transcript: string): Array<{ key: string; value: string }> {
+function extractKeywordSections(
+  transcript: string,
+  mode: VoiceTargetMode = 'po_assistant'
+): Array<{ key: string; value: string }> {
   const normalized = normalizeNaturalPhraseOrder(transcript);
   const sectionPattern =
-    /\b(supplier|vendor|department|dept|start size|end size|size|colours?|colors?|set option|sets?|cost rate|rate|price|cost|quantity|qty|meters?|mtr|design)\b/gi;
+    /\b(suppliers?|supply|supplies|vendor|department|dept|start size|end size|size|colours?|colors?|set option|sets?|cost rate|rate|price|cost|quantity|qty|meters?|mtr|design)\b/gi;
 
   const matches: Array<{ key: string; start: number; end: number }> = [];
   let m: RegExpExecArray | null;
   while ((m = sectionPattern.exec(normalized)) !== null) {
     const rawKey = m[1].toLowerCase();
     let canonical = rawKey;
-    if (rawKey === 'vendor') canonical = 'supplier';
-    else if (rawKey === 'dept') canonical = 'department';
+    if (
+      rawKey === 'vendor' ||
+      rawKey === 'suppliers' ||
+      rawKey === 'supply' ||
+      rawKey === 'supplies'
+    ) {
+      canonical = 'supplier';
+    } else if (rawKey === 'dept') canonical = 'department';
     else if (rawKey === 'color' || rawKey === 'colors' || rawKey === 'colours') canonical = 'colour';
     else if (rawKey === 'set option' || rawKey === 'sets') canonical = 'set';
     else if (rawKey === 'cost rate' || rawKey === 'price' || rawKey === 'cost') canonical = 'rate';
@@ -550,11 +560,25 @@ function extractKeywordSections(transcript: string): Array<{ key: string; value:
     matches.push({ key: canonical, start: m.index, end: m.index + m[0].length });
   }
 
-  return matches.map((cur, idx) => {
+  const parsedSections = matches.map((cur, idx) => {
     const nextStart = idx + 1 < matches.length ? matches[idx + 1].start : normalized.length;
     const value = normalized.slice(cur.end, nextStart).trim();
     return { key: cur.key, value };
   });
+
+  // Preserve spoken prefix before the first keyword (e.g. "Pajama Factory Department Girls Long Frock")
+  if (matches.length > 0 && matches[0].start > 0) {
+    const prefixText = normalized.slice(0, matches[0].start).trim();
+    if (prefixText) {
+      if (mode === 'po_assistant' && !parsedSections.some((s) => s.key === 'supplier')) {
+        parsedSections.unshift({ key: 'supplier', value: prefixText });
+      } else if (mode === 'snap_assistant' && !parsedSections.some((s) => s.key === 'colour')) {
+        parsedSections.unshift({ key: 'colour', value: prefixText });
+      }
+    }
+  }
+
+  return parsedSections;
 }
 
 function detectVoiceAction(transcript: string): ParsedPoVoiceCommand['action'] | undefined {
@@ -638,7 +662,7 @@ export function parsePoVoiceCommand(
   }
 
   // Check for keyword sections (supports multi-field commands in snap_assistant & po_assistant)
-  const sections = extractKeywordSections(cleanTranscript);
+  const sections = extractKeywordSections(cleanTranscript, mode);
 
   if (mode === 'colour' && sections.length === 0) {
     result.colour = formatSpokenColourValue(cleanTranscript);
