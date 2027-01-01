@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
-import { WifiOff, RefreshCw, CloudUpload, CheckCircle2, X } from 'lucide-react';
+import { WifiOff, RefreshCw, CloudUpload, CheckCircle2, X, Plus } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { readAppCache, writeAppCache, clearAppCache } from './lib/appCache';
 import {
@@ -60,6 +60,9 @@ export function App() {
   const [isLoading, setIsLoading] = useState<boolean>(
     () => !(initialCache && initialCache.updatedAt > 0)
   );
+  const INITIAL_PO_LIMIT = 80;
+  const [hasMoreOrders, setHasMoreOrders] = useState<boolean>(true);
+  const [isLoadingMoreOrders, setIsLoadingMoreOrders] = useState<boolean>(false);
 
   // Modal / Deep navigation states
   const [isCreatePOOpen, setIsCreatePOOpen] = useState(false);
@@ -88,13 +91,43 @@ export function App() {
       .from('purchase_orders')
       .select('id, po_number, supplier_id, supplier_name, order_date_millis, expected_delivery_date_millis, payment_terms, status, subtotal, tax_amount, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, inventory_item_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, tax_percent, taxable_amount, tax_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
       .order('id', { ascending: false })
-      .limit(150);
+      .limit(INITIAL_PO_LIMIT);
     if (ordersData) {
       setOrders(ordersData);
+      setHasMoreOrders(ordersData.length >= INITIAL_PO_LIMIT);
       writeAppCache(userIdRef.current, { orders: ordersData });
     }
     setIsLoading(false);
   }, []);
+
+  const loadOlderOrders = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (isLoadingMoreOrders || !hasMoreOrders) return;
+    const minId = orders.reduce((min, o) => (o.id > 0 && o.id < min ? o.id : min), Number.MAX_SAFE_INTEGER);
+    if (!Number.isFinite(minId) || minId === Number.MAX_SAFE_INTEGER) return;
+
+    setIsLoadingMoreOrders(true);
+    try {
+      const { data: olderData } = await supabase
+        .from('purchase_orders')
+        .select('id, po_number, supplier_id, supplier_name, order_date_millis, expected_delivery_date_millis, payment_terms, status, subtotal, tax_amount, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, inventory_item_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, tax_percent, taxable_amount, tax_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
+        .lt('id', minId)
+        .order('id', { ascending: false })
+        .limit(INITIAL_PO_LIMIT);
+      if (olderData) {
+        setHasMoreOrders(olderData.length >= INITIAL_PO_LIMIT);
+        if (olderData.length > 0) {
+          setOrders((prev) => {
+            const seen = new Set(prev.map((p) => p.id));
+            const uniqueOlder = olderData.filter((p) => !seen.has(p.id));
+            return [...prev, ...uniqueOlder];
+          });
+        }
+      }
+    } finally {
+      setIsLoadingMoreOrders(false);
+    }
+  }, [orders, isLoadingMoreOrders, hasMoreOrders]);
 
   const refreshPendingQueue = useCallback(async () => {
     const items = await listPendingOfflinePOs(userIdRef.current);
@@ -172,10 +205,11 @@ export function App() {
         .from('purchase_orders')
         .select('id, po_number, supplier_id, supplier_name, order_date_millis, expected_delivery_date_millis, payment_terms, status, subtotal, tax_amount, total_amount, notes, photo_uri, location, created_by, created_at, items:po_items(id, po_id, inventory_item_id, item_sku, item_name, quantity_ordered, quantity_received, unit_price, tax_percent, taxable_amount, tax_amount, total_price, photo_uri, location, division, section, department, c1_brand, c2_size, c3_design, c4_colour)')
         .order('id', { ascending: false })
-        .limit(150)
+        .limit(INITIAL_PO_LIMIT)
         .then(({ data }) => {
           if (data) {
             setOrders(data);
+            setHasMoreOrders(data.length >= INITIAL_PO_LIMIT);
             writeAppCache(uid, { orders: data });
           }
           setIsLoading(false);
@@ -504,6 +538,9 @@ export function App() {
             setIsCreateOpen={setIsCreatePOOpen}
             onPendingQueueChanged={refreshPendingQueue}
             onSupplierCreated={handleSupplierCreated}
+            hasMoreOrders={hasMoreOrders}
+            isLoadingMoreOrders={isLoadingMoreOrders}
+            onLoadOlderOrders={loadOlderOrders}
           />
         )}
 
@@ -543,6 +580,22 @@ export function App() {
         )}
         </Suspense>
       </main>
+
+      {/* Persistent Mobile Quick "+ New PO" Floating Button */}
+      {(isAdmin || currentUser?.show_procurement) && !isCreatePOOpen && !selectedPOForView && (
+        <button
+          type="button"
+          onClick={() => {
+            setCurrentTab('orders');
+            setIsCreatePOOpen(true);
+          }}
+          className="md:hidden fixed right-4 bottom-5 z-40 inline-flex items-center gap-1.5 px-4 py-3 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold shadow-xl shadow-indigo-950/50 active:scale-95 transition-transform"
+          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          <Plus className="w-4 h-4" />
+          <span>New PO</span>
+        </button>
+      )}
     </div>
   );
 }

@@ -55,6 +55,38 @@ interface PurchaseOrdersViewProps {
   onOrdersChanged?: () => Promise<unknown> | void;
   onPendingQueueChanged?: () => Promise<unknown> | void;
   onSupplierCreated?: (supplier: Supplier) => void;
+  hasMoreOrders?: boolean;
+  isLoadingMoreOrders?: boolean;
+  onLoadOlderOrders?: () => Promise<unknown> | void;
+}
+
+const RECENT_SUPPLIERS_KEY = 'popt_recent_supplier_ids';
+const RECENT_DEPARTMENTS_KEY = 'popt_recent_departments';
+
+function readStoredStringList(key: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function pushStoredRecent(key: string, value: string, maxItems = 4): string[] {
+  const clean = value.trim();
+  if (!clean) return readStoredStringList(key);
+  const next = [
+    clean,
+    ...readStoredStringList(key).filter((item) => item.toLowerCase() !== clean.toLowerCase()),
+  ].slice(0, maxItems);
+  try {
+    localStorage.setItem(key, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
 }
 
 export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
@@ -71,7 +103,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   setIsCreateOpen,
   onOrdersChanged,
   onPendingQueueChanged,
-  onSupplierCreated
+  onSupplierCreated,
+  hasMoreOrders = false,
+  isLoadingMoreOrders = false,
+  onLoadOlderOrders,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [poFeedback, setPoFeedback] = useState<{ type: 'synced' | 'queued'; message: string } | null>(null);
@@ -79,6 +114,14 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [selectedSupplierFilter, setSelectedSupplierFilter] = useState('ALL');
   const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState('ALL');
   const [selectedDateFilter, setSelectedDateFilter] = useState('');
+  const [visibleOrderLimit, setVisibleOrderLimit] = useState(30);
+  const [expandedOptionalIndices, setExpandedOptionalIndices] = useState<Record<number, boolean>>({});
+  const [recentSupplierIds, setRecentSupplierIds] = useState<string[]>(() =>
+    readStoredStringList(RECENT_SUPPLIERS_KEY)
+  );
+  const [recentDepartmentNames, setRecentDepartmentNames] = useState<string[]>(() =>
+    readStoredStringList(RECENT_DEPARTMENTS_KEY)
+  );
 
   // Form states for Create PO (supplier defaults to blank)
   const [supplierId, setSupplierId] = useState<number>(0);
@@ -125,6 +168,53 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       ).sort((a, b) => a.localeCompare(b)),
     [hierarchyList]
   );
+
+  // Quick 1-tap recent suppliers & departments (seeded from local history or recent orders)
+  const quickRecentSuppliers = useMemo(() => {
+    const byId = new Map(mergedSuppliers.map((s) => [String(s.id), s]));
+    const picked: Supplier[] = [];
+    for (const idStr of recentSupplierIds) {
+      const found = byId.get(String(idStr));
+      if (found && !picked.some((p) => Number(p.id) === Number(found.id))) {
+        picked.push(found);
+      }
+    }
+    if (picked.length < 4) {
+      for (const po of orders) {
+        const found = byId.get(String(po.supplier_id));
+        if (found && !picked.some((p) => Number(p.id) === Number(found.id))) {
+          picked.push(found);
+          if (picked.length >= 4) break;
+        }
+      }
+    }
+    return picked.slice(0, 4);
+  }, [mergedSuppliers, recentSupplierIds, orders]);
+
+  const quickRecentDepartments = useMemo(() => {
+    const validMap = new Map(departmentOptions.map((d) => [d.toLowerCase(), d]));
+    const picked: string[] = [];
+    for (const name of recentDepartmentNames) {
+      const matched = validMap.get(name.trim().toLowerCase()) || name.trim();
+      if (matched && !picked.some((p) => p.toLowerCase() === matched.toLowerCase())) {
+        picked.push(matched);
+      }
+    }
+    if (picked.length < 4) {
+      for (const po of orders) {
+        const dept = (po.department || po.items?.[0]?.department || '').trim();
+        if (
+          dept &&
+          dept.toLowerCase() !== 'general' &&
+          !picked.some((p) => p.toLowerCase() === dept.toLowerCase())
+        ) {
+          picked.push(validMap.get(dept.toLowerCase()) || dept);
+          if (picked.length >= 4) break;
+        }
+      }
+    }
+    return picked.slice(0, 4);
+  }, [departmentOptions, recentDepartmentNames, orders]);
 
   const itemDepartmentOptions = useMemo(
     () =>
@@ -924,12 +1014,15 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
       const publishResult = await publishOrQueuePurchaseOrder(draft);
 
+      setRecentSupplierIds(pushStoredRecent(RECENT_SUPPLIERS_KEY, String(supplierId)));
+      setRecentDepartmentNames(pushStoredRecent(RECENT_DEPARTMENTS_KEY, selectedDepartment.trim()));
       setIsCreateOpen(false);
       setSupplierId(0);
       setShowQuickAddSupplier(false);
       setShowQuickAddDept(false);
       setNotes('');
       setManualQtyIndices({});
+      setExpandedOptionalIndices({});
       setSnapOptionsModal(null);
       setActiveItemCameraIndex(null);
       setUploadingPhotoUrls({});
@@ -1063,6 +1156,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       return matchesSearch && matchesStatus && matchesSupplier && matchesDept && matchesDate;
     });
   }, [orders, searchQuery, statusFilter, selectedSupplierFilter, selectedDepartmentFilter, selectedDateFilter]);
+
+  const displayedOrders = useMemo(
+    () => filteredOrders.slice(0, visibleOrderLimit),
+    [filteredOrders, visibleOrderLimit]
+  );
 
   const clearPOFilters = () => {
     setSearchQuery('');
@@ -1220,7 +1318,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           <>
             {/* Mobile Card List (no horizontal scrolling needed for actions) */}
             <div className="md:hidden divide-y divide-slate-100">
-              {filteredOrders.map(order => {
+              {displayedOrders.map(order => {
                 const orderDate = new Date(Number(order.order_date_millis)).toLocaleDateString('en-IN');
 
                 return (
@@ -1316,7 +1414,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredOrders.map(order => {
+                {displayedOrders.map(order => {
                   const orderDate = new Date(Number(order.order_date_millis)).toLocaleDateString('en-IN');
 
                   return (
@@ -1400,6 +1498,41 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               </tbody>
             </table>
             </div>
+
+            {(filteredOrders.length > displayedOrders.length || (hasMoreOrders && orders.length > 0)) && (
+              <div className="px-4 py-3 bg-slate-50/70 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-500 font-medium">
+                  Showing {displayedOrders.length} of {filteredOrders.length} loaded POs
+                </span>
+                <div className="flex items-center gap-2">
+                  {filteredOrders.length > displayedOrders.length && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleOrderLimit((prev) => prev + 40)}
+                      className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold"
+                    >
+                      Show More ({Math.min(40, filteredOrders.length - displayedOrders.length)})
+                    </button>
+                  )}
+                  {hasMoreOrders && onLoadOlderOrders && (
+                    <button
+                      type="button"
+                      onClick={() => void onLoadOlderOrders()}
+                      disabled={isLoadingMoreOrders}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 font-bold disabled:opacity-50"
+                    >
+                      {isLoadingMoreOrders ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading...
+                        </>
+                      ) : (
+                        'Load Older POs'
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -1517,6 +1650,29 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           onChange={(id) => setSupplierId(id)}
                           required
                         />
+
+                        {quickRecentSuppliers.length > 0 && (
+                          <div className="mt-1.5 flex items-center gap-1 flex-wrap">
+                            <span className="text-[10px] font-bold uppercase text-slate-400 mr-0.5">Recent:</span>
+                            {quickRecentSuppliers.map((sup) => {
+                              const active = Number(supplierId) === Number(sup.id);
+                              return (
+                                <button
+                                  key={sup.id}
+                                  type="button"
+                                  onClick={() => setSupplierId(sup.id)}
+                                  className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors truncate max-w-[160px] ${
+                                    active
+                                      ? 'bg-indigo-600 text-white border-indigo-600'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50'
+                                  }`}
+                                >
+                                  {sup.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
 
                         {mergedSuppliers.length === 0 && (
                           <div className="mt-1.5 flex items-center justify-between text-xs text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200">
@@ -1647,6 +1803,30 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           placeholder="Type or select Department..."
                           required
                         />
+
+                        {quickRecentDepartments.length > 0 && (
+                          <div className="mt-1.5 flex items-center gap-1 flex-wrap">
+                            <span className="text-[10px] font-bold uppercase text-slate-400 mr-0.5">Recent:</span>
+                            {quickRecentDepartments.map((dept) => {
+                              const active =
+                                selectedDepartment.trim().toLowerCase() === dept.toLowerCase();
+                              return (
+                                <button
+                                  key={dept}
+                                  type="button"
+                                  onClick={() => handleDepartmentChange(dept)}
+                                  className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors truncate max-w-[150px] ${
+                                    active
+                                      ? 'bg-indigo-600 text-white border-indigo-600'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50'
+                                  }`}
+                                >
+                                  {dept}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
 
                         {departmentOptions.length === 0 && (
                           <div className="mt-1.5 flex items-center justify-between text-xs text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200">
@@ -1936,60 +2116,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           </div>
                         </div>
 
-                        {/* 4. Design, Qty, Rate */}
-                        <div className="space-y-2.5">
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Design</label>
-                            <input
-                              type="text"
-                              placeholder="Floral, Plain, Checks"
-                              value={item.c3_design || ''}
-                              onChange={(e) => updateLineItem(idx, { c3_design: e.target.value })}
-                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
-                            />
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <div className="flex items-center justify-between gap-1 mb-1">
-                                <label className="block text-[11px] font-semibold text-slate-600">
-                                  {isPoTextile ? 'MTR *' : 'Qty *'}
-                                </label>
-                                {manualQtyIndices[idx] && (() => {
-                                  const auto = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand, itemPhotos.length);
-                                  return auto && auto.totalQty !== Number(item.quantity_ordered) ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleResetAutoQty(idx)}
-                                      className="text-[10px] font-bold text-indigo-600 hover:underline"
-                                    >
-                                      Auto: {auto.totalQty}
-                                    </button>
-                                  ) : null;
-                                })()}
-                              </div>
-                              <input
-                                type="number"
-                                inputMode="numeric"
-                                min="1"
-                                step="1"
-                                placeholder="1"
-                                value={item.quantity_ordered === 0 ? '' : item.quantity_ordered}
-                                onChange={(e) => handleManualQtyChange(idx, e.target.value)}
-                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold"
-                                required
-                              />
-                              {!manualQtyIndices[idx] && itemPhotos.length > 1 && (() => {
-                                const auto = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand, itemPhotos.length);
-                                return auto ? (
-                                  <div className="mt-1 text-[10px] font-semibold text-indigo-600">
-                                    {auto.sizeCount}s × {auto.colourCount}c × {auto.setCount} set × {auto.designCount}d = {auto.totalQty}
-                                  </div>
-                                ) : null;
-                              })()}
-                            </div>
-
-                            <div>
+                        {/* 4. Rate + Compact Auto Qty / Optional Design */}
+                        <div className="space-y-2">
+                          <div className="flex items-end gap-2">
+                            <div className="flex-1 min-w-0">
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Rate (₹)</label>
                               <input
                                 type="number"
@@ -2002,7 +2132,73 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold"
                               />
                             </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 min-h-[38px]">
+                                <div className="min-w-0">
+                                  <div className="text-[10px] font-semibold text-slate-500">
+                                    {manualQtyIndices[idx] ? 'Manual' : 'Auto'} {isPoTextile ? 'MTR' : 'Qty'}
+                                  </div>
+                                  <div className="text-xs font-extrabold text-slate-900 truncate">
+                                    {formatQtyValue(Number(item.quantity_ordered) || 0)} {isPoTextile ? 'mtr' : 'pcs'}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedOptionalIndices((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                                  }
+                                  className="text-[10px] font-bold text-indigo-600 hover:underline shrink-0"
+                                >
+                                  {expandedOptionalIndices[idx] ? 'Hide' : 'Edit Qty/Design'}
+                                </button>
+                              </div>
+                            </div>
                           </div>
+
+                          {expandedOptionalIndices[idx] && (
+                            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+                              <div>
+                                <div className="flex items-center justify-between gap-1 mb-1">
+                                  <label className="block text-[11px] font-semibold text-slate-600">
+                                    {isPoTextile ? 'MTR *' : 'Qty *'}
+                                  </label>
+                                  {manualQtyIndices[idx] && (() => {
+                                    const auto = computeAutoQuantity(startSize, endSize, item.c4_colour, item.c1_brand, itemPhotos.length);
+                                    return auto && auto.totalQty !== Number(item.quantity_ordered) ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleResetAutoQty(idx)}
+                                        className="text-[10px] font-bold text-indigo-600 hover:underline"
+                                      >
+                                        Auto: {auto.totalQty}
+                                      </button>
+                                    ) : null;
+                                  })()}
+                                </div>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min="1"
+                                  step="1"
+                                  placeholder="1"
+                                  value={item.quantity_ordered === 0 ? '' : item.quantity_ordered}
+                                  onChange={(e) => handleManualQtyChange(idx, e.target.value)}
+                                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold"
+                                  required
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Design (optional)</label>
+                                <input
+                                  type="text"
+                                  placeholder="Floral, Plain"
+                                  value={item.c3_design || ''}
+                                  onChange={(e) => updateLineItem(idx, { c3_design: e.target.value })}
+                                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+                                />
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -3111,38 +3307,31 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setSnapOptionsModal(null)}
-                  className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
+              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={commitModalUpdates}
-                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold border border-slate-200"
+                  className="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-200"
                 >
-                  Save Details
+                  Done
                 </button>
                 <button
                   type="button"
                   onClick={handleCreatePOFromSnapModal}
                   disabled={isSubmitting || isAnyModalPhotoUploading}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-extrabold shadow-sm"
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Creating...
+                      <Loader2 className="w-4 h-4 animate-spin" /> Creating PO...
                     </>
                   ) : isAnyModalPhotoUploading ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading...
+                      <Loader2 className="w-4 h-4 animate-spin" /> Uploading Photo...
                     </>
                   ) : (
                     <>
-                      <Check className="w-3.5 h-3.5" /> Create PO
+                      <Check className="w-4 h-4" /> Create PO
                     </>
                   )}
                 </button>
