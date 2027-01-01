@@ -99,6 +99,7 @@ function getWebSpeechCtor(): BrowserSpeechCtor | null {
 
 let activeWebRecognition: BrowserSpeechRecognition | null = null;
 let activeNativeSession = false;
+let webMicGrantedInSession = false;
 
 export async function checkVoiceSupport(): Promise<VoiceAvailabilityInfo> {
   const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
@@ -163,6 +164,7 @@ export async function requestMicrophonePermission(): Promise<
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach((track) => track.stop());
+    webMicGrantedInSession = true;
     return 'granted';
   } catch (rawErr: unknown) {
     const errName = (rawErr as { name?: string })?.name || '';
@@ -327,8 +329,12 @@ export async function captureVoiceCommand(options?: {
     }
   }
 
-  // Prompt the user for microphone permission cleanly via getUserMedia before SpeechRecognition
-  if (typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
+  // Prompt the user for microphone permission cleanly via getUserMedia when not yet granted
+  if (
+    !webMicGrantedInSession &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.mediaDevices?.getUserMedia === 'function'
+  ) {
     const permResult = await requestMicrophonePermission();
     if (permResult === 'no_device') {
       const err: VoiceCaptureError = {

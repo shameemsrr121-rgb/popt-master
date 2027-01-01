@@ -174,6 +174,25 @@ function normalizeText(value: string): string {
     .trim();
 }
 
+function phoneticNormalize(value: string): string {
+  return normalizeText(value)
+    .replace(/\b(shri|shree|sree|sri)\b/g, 'sri')
+    .replace(/\b(lakshmi|laxmi|lakxmi)\b/g, 'laksmi')
+    .replace(/\b(sarees?|saarees?|saris?)\b/g, 'sari')
+    .replace(/\b(churidhars?|churidars?|chudidhars?|sudithars?)\b/g, 'suridar')
+    .replace(/\b(t\s*shirts?|tees?)\b/g, 'tshirt')
+    .replace(/ph/g, 'f')
+    .replace(/sh/g, 's')
+    .replace(/ch/g, 'c')
+    .replace(/th/g, 't')
+    .replace(/dh/g, 'd')
+    .replace(/zh/g, 'l')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    .replace(/aa/g, 'a')
+    .replace(/([a-z])\1+/g, '$1');
+}
+
 function levenshtein(a: string, b: string): number {
   const m = a.length;
   const n = b.length;
@@ -241,27 +260,32 @@ function scoreStringMatch(queryRaw: string, targetRaw: string, extraRaw = ''): n
 
   const tokenScore = qTokens.length > 0 ? tokenHits / qTokens.length : 0;
   const wholeSim = similarityRatio(q, t);
+  const phonSim = similarityRatio(phoneticNormalize(queryRaw), phoneticNormalize(targetRaw));
 
   // Also check target words matched by query tokens
   let targetCoverage = 0;
   if (tTokens.length > 0 && qTokens.length > 0) {
     let covHits = 0;
+    const phonQTokens = qTokens.map((qt) => phoneticNormalize(qt));
     for (const tt of tTokens) {
+      const phonTt = phoneticNormalize(tt);
       let best = 0;
-      for (const qt of qTokens) {
-        if (tt === qt || tt.replace(/s$/, '') === qt.replace(/s$/, '')) {
+      for (let qi = 0; qi < qTokens.length; qi += 1) {
+        const qt = qTokens[qi];
+        const phonQt = phonQTokens[qi];
+        if (tt === qt || tt.replace(/s$/, '') === qt.replace(/s$/, '') || phonTt === phonQt) {
           best = 1;
           break;
         }
-        const sim = similarityRatio(tt, qt);
-        if (sim >= 0.72) best = Math.max(best, sim * 0.85);
+        const sim = Math.max(similarityRatio(tt, qt), similarityRatio(phonTt, phonQt));
+        if (sim >= 0.7) best = Math.max(best, sim * 0.88);
       }
       covHits += best;
     }
     targetCoverage = covHits / tTokens.length;
   }
 
-  return Math.max(wholeSim * 0.9, tokenScore * 0.78 + targetCoverage * 0.2);
+  return Math.max(wholeSim * 0.9, phonSim * 0.92, tokenScore * 0.78 + targetCoverage * 0.22);
 }
 
 const SUPPLIER_NOISE_WORDS = /\b(select|choose|pick|find|set|open|supplier|vendor|party|company|name)\b/gi;
@@ -285,11 +309,11 @@ export function matchBestSupplier(
         subtitle: [s.code, s.address].filter(Boolean).join(' • ') || undefined,
       };
     })
-    .filter((item) => item.score >= 0.42)
+    .filter((item) => item.score >= 0.34)
     .sort((a, b) => b.score - a.score);
 
-  const candidates = scored.slice(0, 4);
-  const bestMatch = candidates[0] && candidates[0].score >= 0.5 ? candidates[0] : undefined;
+  const candidates = scored.slice(0, 5);
+  const bestMatch = candidates[0] && candidates[0].score >= 0.48 ? candidates[0] : undefined;
   return { bestMatch, candidates };
 }
 
@@ -307,12 +331,50 @@ export function matchBestDepartment(
       value: dept,
       score: scoreStringMatch(query, dept),
     }))
-    .filter((item) => item.score >= 0.42)
+    .filter((item) => item.score >= 0.34)
     .sort((a, b) => b.score - a.score);
 
-  const candidates = scored.slice(0, 4);
-  const bestMatch = candidates[0] && candidates[0].score >= 0.52 ? candidates[0] : undefined;
+  const candidates = scored.slice(0, 5);
+  const bestMatch = candidates[0] && candidates[0].score >= 0.48 ? candidates[0] : undefined;
   return { bestMatch, candidates };
+}
+
+/**
+ * Splits a natural combined phrase like "Sri Lakshmi Sarees" (without keywords)
+ * into Supplier + Department when both sides clearly match.
+ */
+function matchCombinedSupplierAndDepartment(
+  spoken: string,
+  suppliers: Supplier[],
+  departmentOptions: string[]
+): {
+  supplier: { bestMatch?: VoiceCandidate<Supplier>; candidates: VoiceCandidate<Supplier>[] };
+  department: { bestMatch?: VoiceCandidate<string>; candidates: VoiceCandidate<string>[] };
+} | null {
+  const words = normalizeText(spoken).split(' ').filter(Boolean);
+  if (words.length < 2 || words.length > 8) return null;
+
+  let bestCombinedScore = 0;
+  let bestPair: {
+    supplier: { bestMatch?: VoiceCandidate<Supplier>; candidates: VoiceCandidate<Supplier>[] };
+    department: { bestMatch?: VoiceCandidate<string>; candidates: VoiceCandidate<string>[] };
+  } | null = null;
+
+  for (let splitIdx = 1; splitIdx < words.length; splitIdx += 1) {
+    const left = words.slice(0, splitIdx).join(' ');
+    const right = words.slice(splitIdx).join(' ');
+    const sup = matchBestSupplier(left, suppliers);
+    const dept = matchBestDepartment(right, departmentOptions);
+    if (sup.bestMatch && dept.bestMatch) {
+      const combined = (sup.bestMatch.score + dept.bestMatch.score) / 2;
+      if (sup.bestMatch.score >= 0.58 && dept.bestMatch.score >= 0.58 && combined > bestCombinedScore) {
+        bestCombinedScore = combined;
+        bestPair = { supplier: sup, department: dept };
+      }
+    }
+  }
+
+  return bestPair;
 }
 
 export function normalizeSpokenSizeToken(raw: string): string | null {
@@ -695,7 +757,21 @@ export function parsePoVoiceCommand(
     sections.length === 0 &&
     !result.action
   ) {
-    // Check if it looks like a size range first ("12 to 28", "S to XL")
+    // 1. Check combined "Supplier Department" phrase (e.g. "Sri Lakshmi Sarees")
+    const combinedPair = matchCombinedSupplierAndDepartment(
+      cleanTranscript,
+      suppliers,
+      departmentOptions
+    );
+    if (combinedPair) {
+      result.supplierMatch = combinedPair.supplier.bestMatch;
+      result.supplierCandidates = combinedPair.supplier.candidates;
+      result.departmentMatch = combinedPair.department.bestMatch;
+      result.departmentCandidates = combinedPair.department.candidates;
+      return result;
+    }
+
+    // 2. Check if it looks like a size range ("12 to 28", "S to XL")
     const range = parseSpokenSizeRange(cleanTranscript);
     if (range.startSize && range.endSize && /\bto\b|\btill\b|-/i.test(cleanTranscript)) {
       result.startSize = range.startSize;
@@ -703,20 +779,31 @@ export function parsePoVoiceCommand(
       return result;
     }
 
-    const sup = matchBestSupplier(cleanTranscript, suppliers);
-    const dept = matchBestDepartment(cleanTranscript, departmentOptions);
+    // 3. Otherwise evaluate best Supplier and Department matches
+    let sup = matchBestSupplier(cleanTranscript, suppliers);
+    let dept = matchBestDepartment(cleanTranscript, departmentOptions);
+    for (const alt of altTranscripts) {
+      const altSup = matchBestSupplier(alt, suppliers);
+      const altDept = matchBestDepartment(alt, departmentOptions);
+      if ((altSup.candidates[0]?.score ?? 0) > (sup.candidates[0]?.score ?? 0)) sup = altSup;
+      if ((altDept.candidates[0]?.score ?? 0) > (dept.candidates[0]?.score ?? 0)) dept = altDept;
+    }
     const supScore = sup.candidates[0]?.score ?? 0;
     const deptScore = dept.candidates[0]?.score ?? 0;
 
-    if (supScore >= deptScore && supScore >= 0.55) {
+    if (supScore >= deptScore && supScore >= 0.48) {
       result.supplierMatch = sup.bestMatch;
       result.supplierCandidates = sup.candidates;
-    } else if (deptScore >= 0.55) {
+    } else if (deptScore >= 0.48) {
       result.departmentMatch = dept.bestMatch;
       result.departmentCandidates = dept.candidates;
     } else {
+      result.supplierCandidates = sup.candidates;
+      result.departmentCandidates = dept.candidates;
       result.unmatchedReason =
-        `Heard "${cleanTranscript}". Try "Supplier <name>", "Department <name>", "Size 12 to 28", or tap a field's mic button.`;
+        sup.candidates.length > 0 || dept.candidates.length > 0
+          ? `Heard "${cleanTranscript}" — tap the closest match below or try again.`
+          : `Heard "${cleanTranscript}". Speak the Supplier name first, then Department.`;
     }
   }
 

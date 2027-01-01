@@ -42,7 +42,11 @@ import {
   stopActiveVoiceCapture,
   type VoiceAvailabilityInfo,
 } from '../lib/voiceRecognition';
-import { parsePoVoiceCommand, type VoiceTargetMode } from '../lib/voiceCommandParser';
+import {
+  parsePoVoiceCommand,
+  type VoiceCandidate,
+  type VoiceTargetMode,
+} from '../lib/voiceCommandParser';
 import {
   deletePendingOfflinePO,
   OfflinePurchaseOrderDraft,
@@ -136,6 +140,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
   const mergedSuppliersRef = useRef<Supplier[]>(mergedSuppliers);
   mergedSuppliersRef.current = mergedSuppliers;
+  const supplierIdRef = useRef<number>(supplierId);
+  supplierIdRef.current = supplierId;
+  const selectedDepartmentRef = useRef<string>(selectedDepartment);
+  selectedDepartmentRef.current = selectedDepartment;
+  const voiceFlowSeqRef = useRef<number>(0);
 
   const departmentOptions = useMemo(
     () =>
@@ -344,6 +353,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       }
       checkVoiceSupport().then(setVoiceAvailability).catch(() => {});
     } else {
+      voiceFlowSeqRef.current += 1;
       cancelActiveVoiceCapture().catch(() => {});
       setVoiceListeningTarget(null);
       setVoicePartialTranscript('');
@@ -843,6 +853,193 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     entries.forEach((entry) => {
       void uploadSinglePhotoForItem(index, entry.file, entry.previewUrl);
     });
+  };
+
+  const handleGuidedPoVoice = async () => {
+    if (
+      voiceListeningTarget === 'po_assistant' ||
+      voiceListeningTarget === 'supplier' ||
+      voiceListeningTarget === 'department'
+    ) {
+      voiceFlowSeqRef.current += 1;
+      await stopActiveVoiceCapture();
+      setVoiceListeningTarget(null);
+      return;
+    }
+
+    const flowToken = ++voiceFlowSeqRef.current;
+    const isDeptOnlyStep = Boolean(supplierIdRef.current) && !selectedDepartmentRef.current.trim();
+    const initialTarget = isDeptOnlyStep ? 'department' : 'supplier';
+
+    setVoiceFeedback(null);
+    setVoicePartialTranscript('');
+    setVoiceListeningTarget(initialTarget);
+
+    let step1SupplierChoices: VoiceCandidate<Supplier>[] | undefined;
+
+    try {
+      const firstResult = await captureVoiceCommand({
+        language: 'en-IN',
+        preferOffline: true,
+        onPartial: (partial) => setVoicePartialTranscript(partial),
+        onStateChange: (status) => {
+          if (status === 'idle') {
+            setVoiceListeningTarget((prev) => (prev === initialTarget ? null : prev));
+          }
+        },
+      });
+
+      if (voiceFlowSeqRef.current !== flowToken) return;
+
+      const parsed1 = parsePoVoiceCommand(
+        firstResult.transcript,
+        mergedSuppliersRef.current,
+        departmentOptionsRef.current,
+        isDeptOnlyStep ? 'department' : 'po_assistant',
+        firstResult.matches.slice(1)
+      );
+
+      if (isDeptOnlyStep) {
+        if (parsed1.departmentMatch) {
+          setShowQuickAddDept(false);
+          handleDepartmentChange(parsed1.departmentMatch.value);
+          setVoiceFeedback({
+            type: 'success',
+            message: `Selected Dept: ${parsed1.departmentMatch.value}`,
+            transcript: firstResult.transcript,
+            departmentChoices: parsed1.departmentCandidates,
+          });
+        } else {
+          setVoiceFeedback({
+            type: 'info',
+            message: parsed1.unmatchedReason || `Could not match department "${firstResult.transcript}".`,
+            transcript: firstResult.transcript,
+            departmentChoices: parsed1.departmentCandidates,
+          });
+        }
+        return;
+      }
+
+      const appliedStep1: string[] = [];
+
+      if (parsed1.supplierMatch) {
+        setShowQuickAddSupplier(false);
+        setSupplierId(parsed1.supplierMatch.value.id);
+        appliedStep1.push(`Supplier: ${parsed1.supplierMatch.value.name}`);
+      }
+      step1SupplierChoices = parsed1.supplierCandidates;
+
+      if (parsed1.departmentMatch) {
+        setShowQuickAddDept(false);
+        handleDepartmentChange(parsed1.departmentMatch.value);
+        appliedStep1.push(`Dept: ${parsed1.departmentMatch.value}`);
+      }
+
+      if (parsed1.startSize || parsed1.endSize) {
+        const currentItem = lineItemsRef.current[0];
+        const [curStart, curEnd] = parseSizeRange(currentItem?.c2_size);
+        const nextStart = parsed1.startSize || curStart;
+        const nextEnd = parsed1.endSize || curEnd;
+        handleSizeRangeChange(0, nextStart, nextEnd);
+        appliedStep1.push(`Size: ${formatSizeRange(nextStart, nextEnd)}`);
+      }
+
+      if (!parsed1.supplierMatch) {
+        setVoiceFeedback({
+          type: 'info',
+          message:
+            parsed1.unmatchedReason ||
+            `Could not match Supplier from "${firstResult.transcript}". Tap a suitable choice or retry.`,
+          transcript: firstResult.transcript,
+          supplierChoices: parsed1.supplierCandidates,
+          departmentChoices: parsed1.departmentCandidates,
+        });
+        return;
+      }
+
+      // If Department was already matched in the same utterance or already selected, stop cleanly
+      if (parsed1.departmentMatch || selectedDepartmentRef.current.trim()) {
+        setVoiceFeedback({
+          type: 'success',
+          message: appliedStep1.join(' · '),
+          transcript: firstResult.transcript,
+          supplierChoices: parsed1.supplierCandidates,
+          departmentChoices: parsed1.departmentCandidates,
+        });
+        return;
+      }
+
+      // Step 2: Supplier matched cleanly -> automatically listen for Department next
+      setVoiceFeedback({
+        type: 'success',
+        message: `${appliedStep1.join(' · ')} — Now speak Department...`,
+        transcript: firstResult.transcript,
+        supplierChoices: step1SupplierChoices,
+      });
+      setVoicePartialTranscript('');
+
+      await new Promise((resolve) => setTimeout(resolve, 260));
+      if (voiceFlowSeqRef.current !== flowToken) return;
+
+      setVoiceListeningTarget('department');
+      const secondResult = await captureVoiceCommand({
+        language: 'en-IN',
+        preferOffline: true,
+        onPartial: (partial) => setVoicePartialTranscript(partial),
+        onStateChange: (status) => {
+          if (status === 'idle') {
+            setVoiceListeningTarget((prev) => (prev === 'department' ? null : prev));
+          }
+        },
+      });
+
+      if (voiceFlowSeqRef.current !== flowToken) return;
+
+      const parsed2 = parsePoVoiceCommand(
+        secondResult.transcript,
+        mergedSuppliersRef.current,
+        departmentOptionsRef.current,
+        'department',
+        secondResult.matches.slice(1)
+      );
+
+      if (parsed2.departmentMatch) {
+        setShowQuickAddDept(false);
+        handleDepartmentChange(parsed2.departmentMatch.value);
+        setVoiceFeedback({
+          type: 'success',
+          message: `Supplier: ${parsed1.supplierMatch.value.name} · Dept: ${parsed2.departmentMatch.value}`,
+          transcript: `${firstResult.transcript} → ${secondResult.transcript}`,
+          supplierChoices: step1SupplierChoices,
+          departmentChoices: parsed2.departmentCandidates,
+        });
+      } else {
+        setVoiceFeedback({
+          type: 'info',
+          message: `Supplier: ${parsed1.supplierMatch.value.name} · Could not match Dept "${secondResult.transcript}". Pick below or tap Voice again.`,
+          transcript: secondResult.transcript,
+          supplierChoices: step1SupplierChoices,
+          departmentChoices: parsed2.departmentCandidates,
+        });
+      }
+    } catch (err: unknown) {
+      if (voiceFlowSeqRef.current !== flowToken) return;
+      const voiceErr = err as { code?: string; message?: string; canOpenSettings?: boolean };
+      if (voiceErr?.code !== 'CANCELLED') {
+        setVoiceFeedback({
+          type: 'error',
+          message: voiceErr?.message || 'Voice command could not be captured.',
+          canOpenSettings: Boolean(voiceErr?.canOpenSettings),
+          supplierChoices: step1SupplierChoices,
+        });
+      }
+    } finally {
+      setVoiceListeningTarget((prev) =>
+        prev === 'supplier' || prev === 'department' || prev === 'po_assistant' ? null : prev
+      );
+      setVoicePartialTranscript('');
+      checkVoiceSupport().then(setVoiceAvailability).catch(() => {});
+    }
   };
 
   const handleTriggerVoice = async (
@@ -1732,41 +1929,57 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               }}
               className="mt-5 space-y-6"
             >
-              {/* Offline & Online Voice Command Bar */}
+              {/* Single Guided Voice Selection (Supplier -> Department) */}
               {!snapOptionsModal && (
                 <VoiceAssistantBar
                   variant="po"
                   isListening={
                     voiceListeningTarget === 'po_assistant' ||
                     voiceListeningTarget === 'supplier' ||
-                    voiceListeningTarget === 'department' ||
-                    Boolean(voiceListeningTarget?.startsWith('sizes:'))
+                    voiceListeningTarget === 'department'
                   }
                   isOffline={isOfflineVoiceEnv}
                   availability={voiceAvailability}
                   partialTranscript={voicePartialTranscript}
                   listeningLabel={
-                    voiceListeningTarget === 'supplier'
-                      ? 'Speak Supplier name...'
-                      : voiceListeningTarget === 'department'
-                        ? 'Speak Department...'
-                        : voiceListeningTarget?.startsWith('sizes:')
-                          ? 'Speak Size range (e.g. 12 to 28)...'
-                          : 'Listening for PO command...'
+                    voiceListeningTarget === 'department'
+                      ? 'Step 2: Speak Department...'
+                      : 'Step 1: Speak Supplier name...'
+                  }
+                  activeStepLabel={
+                    supplierId && !selectedDepartment.trim()
+                      ? 'Voice: Speak Dept'
+                      : 'Voice: Supplier → Dept'
                   }
                   feedback={voiceFeedback}
-                  onToggleListen={() => handleTriggerVoice('po_assistant', 'po_assistant', 0)}
+                  selectedSupplierId={supplierId}
+                  selectedDepartment={selectedDepartment}
+                  onToggleListen={handleGuidedPoVoice}
                   onRequestMicPermission={handleRequestMicPermission}
                   onDismissFeedback={() => setVoiceFeedback(null)}
                   onSelectSupplier={(sup) => {
                     setSupplierId(sup.id);
                     setShowQuickAddSupplier(false);
-                    setVoiceFeedback({ type: 'success', message: `Selected Supplier: ${sup.name}` });
+                    setVoiceFeedback((prev) => ({
+                      type: 'success',
+                      message: selectedDepartmentRef.current.trim()
+                        ? `Supplier: ${sup.name} · Dept: ${selectedDepartmentRef.current}`
+                        : `Selected Supplier: ${sup.name}`,
+                      supplierChoices: prev?.supplierChoices,
+                      departmentChoices: prev?.departmentChoices,
+                    }));
                   }}
                   onSelectDepartment={(dept) => {
                     handleDepartmentChange(dept);
                     setShowQuickAddDept(false);
-                    setVoiceFeedback({ type: 'success', message: `Selected Dept: ${dept}` });
+                    setVoiceFeedback((prev) => ({
+                      type: 'success',
+                      message: supplierIdRef.current
+                        ? `Selected Dept: ${dept}`
+                        : `Selected Dept: ${dept}`,
+                      supplierChoices: prev?.supplierChoices,
+                      departmentChoices: prev?.departmentChoices,
+                    }));
                   }}
                   onOpenVoiceSettings={() => {
                     openAndroidVoiceSettings().catch(() => {});
@@ -1779,28 +1992,19 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Step 1: Supplier / Vendor */}
                   <div>
-                    <div className="flex items-center justify-between mb-1 gap-2">
+                    <div className="flex items-center justify-between mb-1">
                       <label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                         <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">1</span>
                         Supplier / Vendor *
                       </label>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <VoiceMicButton
-                          active={voiceListeningTarget === 'supplier'}
-                          onClick={() => handleTriggerVoice('supplier', 'supplier')}
-                          label="Voice"
-                          title="Speak Supplier name"
-                          disabled={voiceAvailability !== null && !voiceAvailability.supported}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowQuickAddSupplier(prev => !prev)}
-                          className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline flex items-center gap-0.5"
-                        >
-                          <Plus className="w-3 h-3" />
-                          {showQuickAddSupplier ? 'Cancel' : 'New Vendor'}
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickAddSupplier(prev => !prev)}
+                        className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline flex items-center gap-0.5"
+                      >
+                        <Plus className="w-3 h-3" />
+                        {showQuickAddSupplier ? 'Cancel' : 'New Vendor'}
+                      </button>
                     </div>
 
                     {showQuickAddSupplier ? (
@@ -1892,28 +2096,19 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
                   {/* Step 2: Department (Auto-inserts Division & Section!) */}
                   <div>
-                    <div className="flex items-center justify-between mb-1 gap-2">
+                    <div className="flex items-center justify-between mb-1">
                       <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                         <span className="w-4 h-4 rounded-full bg-indigo-600 text-white inline-flex items-center justify-center text-[10px]">2</span>
                         Department * (Auto-Hierarchy)
                       </label>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <VoiceMicButton
-                          active={voiceListeningTarget === 'department'}
-                          onClick={() => handleTriggerVoice('department', 'department')}
-                          label="Voice"
-                          title="Speak Department name"
-                          disabled={voiceAvailability !== null && !voiceAvailability.supported}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowQuickAddDept((prev) => !prev)}
-                          className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline flex items-center gap-0.5"
-                        >
-                          <Plus className="w-3 h-3" />
-                          {showQuickAddDept ? 'Cancel' : 'New Department'}
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickAddDept((prev) => !prev)}
+                        className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline flex items-center gap-0.5"
+                      >
+                        <Plus className="w-3 h-3" />
+                        {showQuickAddDept ? 'Cancel' : 'New Department'}
+                      </button>
                     </div>
 
                     {showQuickAddDept ? (
@@ -2088,25 +2283,16 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5">
-                            <VoiceMicButton
-                              active={voiceListeningTarget === `sizes:${idx}`}
-                              onClick={() => handleTriggerVoice(`sizes:${idx}`, 'sizes', idx)}
-                              label="Voice Size"
-                              title="Speak size range like 12 to 28 or S to XL"
-                              disabled={voiceAvailability !== null && !voiceAvailability.supported}
-                            />
-                            {lineItems.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => removeLineItem(idx)}
-                                className="p-1 text-slate-400 hover:text-rose-500 shrink-0"
-                                title="Remove product"
-                              >
-                                <X className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
+                          {lineItems.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeLineItem(idx)}
+                              className="p-1 text-slate-400 hover:text-rose-500 shrink-0"
+                              title="Remove product"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
 
                         {/* 1. Starting Size & Ending Size FIRST (with native mobile select helper + free typing) */}
