@@ -346,7 +346,8 @@ export async function captureVoiceCommand(options?: {
       if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
         finishError({
           code: 'PERMISSION_DENIED',
-          message: 'Microphone permission blocked. Allow mic access in browser settings.',
+          message:
+            'Microphone permission is blocked. Click the lock/tune icon next to the URL, set Microphone to Allow, and try again.',
         });
         return;
       }
