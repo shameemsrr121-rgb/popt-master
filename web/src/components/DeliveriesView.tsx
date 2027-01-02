@@ -161,9 +161,6 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Delivery & Goods Receiving Desk</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Receive incoming shipments, verify item quantities, and update warehouse stock
-          </p>
         </div>
       </div>
 
@@ -256,9 +253,6 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
           <div className="py-16 text-center text-slate-400">
             <Truck className="w-12 h-12 mx-auto text-slate-300 mb-3" />
             <p className="text-base font-semibold text-slate-700">No matching deliveries found</p>
-            <p className="text-xs text-slate-400 mt-1">
-              {hasActiveFilters ? 'Try adjusting your slicers or date filters' : 'Issue a purchase order first to begin delivery tracking'}
-            </p>
             {hasActiveFilters && (
               <button
                 onClick={clearFilters}
@@ -408,10 +402,6 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
             </div>
 
             <div className="mt-4 space-y-4">
-              <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border">
-                Enter the quantity physically received in the warehouse. If all items match the ordered quantity, the PO will be marked as <b>RECEIVED</b>.
-              </p>
-
               <div className="overflow-x-auto border border-slate-200 rounded-2xl">
                 <table className="w-full text-left text-xs min-w-[500px]">
                   <thead className="bg-slate-50 font-bold text-slate-700 border-b border-slate-200">

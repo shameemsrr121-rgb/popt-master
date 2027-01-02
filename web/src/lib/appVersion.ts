@@ -1,5 +1,5 @@
-export const APP_VERSION = '3.2.2';
-export const APP_VERSION_CODE = 14;
+export const APP_VERSION = '3.2.3';
+export const APP_VERSION_CODE = 15;
 
 export const DEFAULT_APK_DOWNLOAD_URL =
   import.meta.env.VITE_APK_DOWNLOAD_URL || '/POPT-Master.apk';

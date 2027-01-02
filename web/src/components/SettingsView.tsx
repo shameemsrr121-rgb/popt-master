@@ -265,10 +265,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="w-16 h-16 rounded-2xl bg-rose-100 flex items-center justify-center mb-4">
           <Lock className="w-8 h-8 text-rose-500" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900 mb-2">Access Denied</h2>
-        <p className="text-sm text-slate-500 max-w-sm">
-          You do not have permission to view the Admin &amp; Settings panel. Please contact your administrator.
-        </p>
+        <h2 className="text-xl font-bold text-slate-900">Access Denied</h2>
       </div>
     );
   }
@@ -279,9 +276,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">System &amp; Admin Settings</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Configure company branding, manage team access credentials, and system settings
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -322,9 +316,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 App v{APP_VERSION}
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {backupMessage || 'Real-time sync enabled across web portal and mobile app'}
-            </p>
+            {backupMessage && (
+              <p className="text-xs text-slate-400 mt-0.5">{backupMessage}</p>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -395,30 +395,17 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
 
       {/* SUBTAB 1: STORE HIERARCHY MANAGER */}
       {subTab === 'hierarchy' && (
-        <div className="space-y-6">
-          {/* Header Info Box */}
-          <div className="bg-gradient-to-r from-indigo-50 via-sky-50 to-emerald-50 p-5 rounded-2xl border border-indigo-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 bg-indigo-600 text-white rounded-xl shadow-sm mt-0.5">
-                <Network className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-900 text-base">Store Classification Architecture</h3>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Strict 3-Level Cascading Hierarchy: <strong className="text-indigo-900">Division</strong> &rarr; <strong className="text-indigo-900">Section</strong> &rarr; <strong className="text-indigo-900">Department</strong> + <strong className="text-indigo-900">Category Type</strong>.
-                </p>
-              </div>
-            </div>
-
-            {isAdmin && (
+        <div className="space-y-4">
+          {isAdmin && (
+            <div className="flex justify-end">
               <button
                 onClick={() => setIsAddHierarchyOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md transition-all whitespace-nowrap self-start md:self-auto"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md transition-all whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" /> Define New Hierarchy
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Hierarchy Table View */}
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
@@ -484,9 +471,6 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
                           </div>
                           <div>
                             <h4 className="font-bold text-slate-800 text-sm">No Store Hierarchy Defined Yet</h4>
-                            <p className="text-xs text-slate-500 mt-1">
-                              Start by adding your first Division (e.g. MENS, WOMENS, FABRICS), then organize by Section &gt; Department.
-                            </p>
                           </div>
                           {isAdmin && (
                             <button
@@ -569,7 +553,6 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
               <div className="flex items-center justify-between pb-3 border-b">
                 <div>
                   <h3 className="font-bold text-slate-900">Define Store Hierarchy</h3>
-                  <p className="text-xs text-slate-500">Create Division &gt; Section &gt; Department</p>
                 </div>
                 <button onClick={() => setIsAddHierarchyOpen(false)}><X className="w-5 h-5 text-slate-400" /></button>
               </div>
@@ -748,7 +731,6 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
                   </div>
                   <div>
                     <h3 className="font-bold text-slate-900 text-base">Import Suppliers from Excel</h3>
-                    <p className="text-xs text-slate-500">Web App Only — Supports .xlsx and .csv spreadsheets</p>
                   </div>
                 </div>
                 <button
@@ -783,7 +765,6 @@ export const InventorySuppliersView: React.FC<InventorySuppliersViewProps> = ({
                 <div className="text-sm font-bold text-slate-800">
                   {importFileName ? `Selected: ${importFileName}` : 'Choose Excel (.xlsx) or CSV (.csv) file'}
                 </div>
-                <div className="text-xs text-slate-400">Duplicates inside file or already in Supplier Directory are automatically checked</div>
                 <input
                   type="file"
                   accept=".xlsx,.csv"

@@ -1139,9 +1139,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Purchase Orders</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Manage, approve, print, and track all supplier purchase orders
-          </p>
         </div>
         <button
           onClick={() => setIsCreateOpen(true)}
@@ -1273,7 +1270,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           <div className="py-16 text-center text-slate-400">
             <FileText className="w-12 h-12 mx-auto text-slate-300 mb-3" />
             <p className="text-base font-semibold text-slate-700">No purchase orders found</p>
-            <p className="text-xs text-slate-400 mt-1">Try clearing your filters or create a new order</p>
           </div>
         ) : (
           <>
@@ -3031,11 +3027,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   <h3 className="text-sm font-bold text-slate-900">
                     Product #{snapOptionsModal.index + 1} Photos &amp; Details
                   </h3>
-                  <p className="text-[11px] text-slate-500">
-                    {modalPhotos.length > 0
-                      ? `${modalPhotos.length} ${modalPhotos.length === 1 ? 'pic (1 design)' : `pics (${modalPhotos.length} designs)`} — each snap multiplies qty for same size, colour & set`
-                      : 'Add pics — each snap counts as a separate design to multiply qty'}
-                  </p>
                 </div>
                 <button
                   type="button"
@@ -3115,7 +3106,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Colour <span className="text-slate-400 font-normal">(count or name)</span>
+                    Colour
                   </label>
                   <input
                     type="text"
@@ -3253,7 +3244,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   className="w-full px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-600 flex items-center justify-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5 text-indigo-600" />
-                  Add another product row (same size &amp; dept)
+                  Add another product row
                 </button>
               </div>
 

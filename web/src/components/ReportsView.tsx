@@ -114,9 +114,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Spend &amp; Procurement Reports</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Analyze approximate purchasing spend and vendor allocation
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -250,9 +247,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
           <div className="text-2xl font-extrabold text-slate-900 mt-2">
             ₹{totalSpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Across {validOrders.length} {statusFilter === 'ALL' ? 'confirmed' : statusFilter.toLowerCase().replace('_', ' ')} orders
-          </p>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
@@ -260,7 +254,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
           <div className="text-2xl font-extrabold text-slate-900 mt-2">
             {validOrders.length}
           </div>
-          <p className="text-xs text-slate-500 mt-1">Active filtered orders</p>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
@@ -268,7 +261,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ orders }) => {
           <div className="text-2xl font-extrabold text-indigo-600 mt-2">
             {supplierRows.length}
           </div>
-          <p className="text-xs text-slate-500 mt-1">Distinct vendors in range</p>
         </div>
       </div>
 
